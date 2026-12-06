@@ -1,0 +1,14 @@
+# Social Music Platform - Project Rules
+
+1. Follow phase-by-phase development.
+2. Complete only the currently requested phase.
+3. Never skip a development phase.
+4. Generate actual files inside the project directory.
+5. Maintain clean frontend and backend separation.
+6. Follow professional software development standards.
+7. Verify generated documents and code.
+8. Maintain progress.md.
+9. Do not proceed to the next phase without my approval.
+10. Do not write application code during requirement analysis.
+11. Identify missing requirements instead of making unsupported assumptions.
+12. Explain completed work and pending tasks.
