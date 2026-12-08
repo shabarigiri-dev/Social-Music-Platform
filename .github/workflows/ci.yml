@@ -1,0 +1,64 @@
+name: CI Verification & Deployment Config Validation
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  backend-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: backend/package-lock.json
+      - name: Install backend dependencies
+        working-directory: backend
+        run: npm ci
+      - name: Validate Prisma Schema & Generate Client
+        working-directory: backend
+        run: |
+          npx prisma validate
+          npx prisma generate
+      - name: TypeScript, ESLint, Unit Tests & Production Build
+        working-directory: backend
+        run: |
+          npm run typecheck
+          npm run lint
+          npx vitest run tests/adapters.unit.test.ts
+          npm run build
+
+  frontend-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: TypeScript, ESLint, Component Tests & Vite Build
+        working-directory: frontend
+        run: |
+          npm run typecheck
+          npm run lint
+          npm test
+          npm run build
+
+  deployment-config-validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate JSON/YAML deployment descriptors (no auto-deploy)
+        run: |
+          node -e "JSON.parse(require('fs').readFileSync('frontend/vercel.json','utf8')); console.log('vercel.json OK');"
+          test -f render.yaml && echo "render.yaml OK"
+          test -f backend/.env.production.example && echo "backend/.env.production.example OK"
+          test -f frontend/.env.production.example && echo "frontend/.env.production.example OK"

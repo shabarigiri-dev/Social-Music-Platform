@@ -1,0 +1,202 @@
+import http from 'node:http';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import request from 'supertest';
+import { io as createClient, type Socket } from 'socket.io-client';
+import { createApp, type AppBundle } from '../src/app';
+import { createRealtimeGateway, type RealtimeGateway } from '../src/realtime/socketServer';
+import { databaseBoundary } from '../src/common/storage/prismaClient';
+
+const RUN_TAG = `rt${Date.now().toString(36)}`;
+const HOST_EMAIL = `host_${RUN_TAG}@example.test`;
+const HOST_USER = `host_${RUN_TAG}`;
+const GUEST_EMAIL = `guest_${RUN_TAG}@example.test`;
+const GUEST_USER = `guest_${RUN_TAG}`;
+const TEST_PASS = 'StrongPass123!';
+
+function connectRealtimeClient(port: number, token?: string): Promise<Socket> {
+  return new Promise((resolve, reject) => {
+    const socket = createClient(`http://127.0.0.1:${port}/realtime`, {
+      path: '/realtime',
+      auth: token ? { token } : {},
+      transports: ['websocket'],
+      reconnection: false,
+    });
+    const timer = setTimeout(() => {
+      socket.disconnect();
+      reject(new Error('Socket connection timed out'));
+    }, 5000);
+    socket.on('connect', () => {
+      clearTimeout(timer);
+      resolve(socket);
+    });
+    socket.on('connect_error', (err) => {
+      clearTimeout(timer);
+      socket.disconnect();
+      reject(err);
+    });
+  });
+}
+
+describe('Real-Time Socket.IO Room Sync & Chat Security', () => {
+  let bundle: AppBundle;
+  let httpServer: http.Server;
+  let gateway: RealtimeGateway;
+  let port = 0;
+
+  const createdUserIds: string[] = [];
+  let hostToken = '';
+  let guestToken = '';
+  let hostSocket: Socket | null = null;
+  let guestSocket: Socket | null = null;
+  let roomId = '';
+  let seededTrackId = '';
+
+  beforeAll(async () => {
+    bundle = createApp();
+    httpServer = http.createServer(bundle.app);
+    gateway = createRealtimeGateway(httpServer, {
+      roomsService: bundle.roomsService,
+      chatService: bundle.chatService,
+      socialService: bundle.socialService,
+    });
+    bundle.setRealtimeHooks({
+      pushToUser: gateway.pushToUser,
+      broadcastRoomClosed: gateway.broadcastRoomClosed,
+      broadcastRoomUpdated: gateway.broadcastRoomUpdated,
+    });
+
+    await new Promise<void>((resolve) => {
+      httpServer.listen(0, '127.0.0.1', () => {
+        const addr = httpServer.address();
+        port = typeof addr === 'object' && addr ? addr.port : 0;
+        resolve();
+      });
+    });
+
+    const prisma = databaseBoundary.getClient();
+    const track = await prisma.mediaReference.findFirst({ where: { provider: 'SAMPLE_CC' } });
+    if (!track) throw new Error('Seeded track missing');
+    seededTrackId = track.id;
+
+    await request(bundle.app).post('/api/v1/auth/register').send({
+      email: HOST_EMAIL,
+      username: HOST_USER,
+      password: TEST_PASS,
+      tosAccepted: true,
+    });
+    await request(bundle.app).post('/api/v1/auth/register').send({
+      email: GUEST_EMAIL,
+      username: GUEST_USER,
+      password: TEST_PASS,
+      tosAccepted: true,
+    });
+
+    const accs = await prisma.account.findMany({
+      where: { username: { in: [HOST_USER, GUEST_USER] } },
+      select: { id: true },
+    });
+    for (const a of accs) createdUserIds.push(a.id);
+    await prisma.account.updateMany({ where: { id: { in: createdUserIds } }, data: { emailVerified: true } });
+
+    const hLogin = await request(bundle.app).post('/api/v1/auth/login').send({
+      identifier: HOST_USER,
+      password: TEST_PASS,
+    });
+    hostToken = hLogin.body.accessToken;
+
+    const gLogin = await request(bundle.app).post('/api/v1/auth/login').send({
+      identifier: GUEST_USER,
+      password: TEST_PASS,
+    });
+    guestToken = gLogin.body.accessToken;
+
+    const roomRes = await request(bundle.app)
+      .post('/api/v1/rooms')
+      .set('Authorization', `Bearer ${hostToken}`)
+      .send({ title: `Realtime Room ${RUN_TAG}`, mode: 'MUSIC', visibility: 'PUBLIC', queuePolicy: 'COLLABORATIVE' });
+    expect(roomRes.status).toBe(201);
+    roomId = roomRes.body.id;
+  });
+
+  afterAll(async () => {
+    hostSocket?.disconnect();
+    guestSocket?.disconnect();
+    await gateway.close();
+    const prisma = databaseBoundary.getClient();
+    if (roomId) {
+      await prisma.room.deleteMany({ where: { id: roomId } });
+    }
+    if (createdUserIds.length > 0) {
+      await prisma.account.deleteMany({ where: { id: { in: createdUserIds } } });
+    }
+    await databaseBoundary.disconnect();
+  });
+
+  it('rejects unauthenticated Socket.IO handshake', async () => {
+    await expect(connectRealtimeClient(port)).rejects.toThrow(/Authentication token required/i);
+  });
+
+  it('authenticates host & guest, synchronizes playback state, enforces host-only transport control, and relays chat', async () => {
+    hostSocket = await connectRealtimeClient(port, hostToken);
+    guestSocket = await connectRealtimeClient(port, guestToken);
+
+    // Join room
+    const hostJoin = await new Promise<{ ok: boolean; data?: { roomRole: string } }>((resolve) => {
+      hostSocket!.emit('room:join', { roomId }, resolve);
+    });
+    expect(hostJoin.ok).toBe(true);
+    expect(hostJoin.data?.roomRole).toBe('HOST');
+
+    const guestJoin = await new Promise<{ ok: boolean; data?: { roomRole: string } }>((resolve) => {
+      guestSocket!.emit('room:join', { roomId }, resolve);
+    });
+    expect(guestJoin.ok).toBe(true);
+    expect(guestJoin.data?.roomRole).toBe('LISTENER');
+
+    // Add track to queue and broadcast sync:state when host loads item
+    const queueAck = await new Promise<{ ok: boolean }>((resolve) => {
+      hostSocket!.emit('queue:add', { roomId, mediaRefId: seededTrackId }, resolve);
+    });
+    expect(queueAck.ok).toBe(true);
+
+    const syncStatePromise = new Promise<{ status: string; mediaRef?: { id: string } }>((resolve) => {
+      guestSocket!.once('sync:state', resolve);
+    });
+
+    const loadAck = await new Promise<{ ok: boolean }>((resolve) => {
+      hostSocket!.emit('sync:command', { roomId, action: 'LOAD_ITEM', mediaRefId: seededTrackId }, resolve);
+    });
+    expect(loadAck.ok).toBe(true);
+
+    const syncedState = await syncStatePromise;
+    expect(syncedState.status).toBe('PLAYING');
+    expect(syncedState.mediaRef?.id).toBe(seededTrackId);
+
+    // Non-host listener cannot emit PAUSE
+    const unauthorizedPause = await new Promise<{ ok: boolean; code?: string }>((resolve) => {
+      guestSocket!.emit('sync:command', { roomId, action: 'PAUSE' }, resolve);
+    });
+    expect(unauthorizedPause.ok).toBe(false);
+    expect(unauthorizedPause.code).toBe('SYNC_ERROR');
+
+    // Real-time chat message delivery & XSS phrase rejection
+    const badChat = await new Promise<{ ok: boolean; code?: string }>((resolve) => {
+      hostSocket!.emit('chat:send', { roomId, content: '<script>alert(1)</script>' }, resolve);
+    });
+    expect(badChat.ok).toBe(false);
+    expect(badChat.code).toBe('CHAT_ERROR');
+
+    const chatReceived = new Promise<{ content: string }>((resolve) => {
+      guestSocket!.on('chat:message', (msg: { messageType: string; content: string }) => {
+        if (msg.messageType === 'TEXT') resolve(msg);
+      });
+    });
+
+    const sendChatAck = await new Promise<{ ok: boolean }>((resolve) => {
+      hostSocket!.emit('chat:send', { roomId, content: 'Hello synchronized listeners!' }, resolve);
+    });
+    expect(sendChatAck.ok).toBe(true);
+    const msg = await chatReceived;
+    expect(msg.content).toBe('Hello synchronized listeners!');
+  });
+});

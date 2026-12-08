@@ -3,7 +3,7 @@
 **Project:** Original Social Music and Watch-Together Web Application  
 **Document ID:** `REQ-DOC-MASTER-001`  
 **Phase:** Phase 1 — Requirement Analysis  
-**Status:** Draft (Awaiting Stakeholder Approval & Clarification Resolution)
+**Status:** Approved (Baseline v1.0 — Audit Corrections & Defaults Applied)
 
 ---
 
@@ -69,7 +69,8 @@ This project aims to build an **original Social Music and Watch-Together web app
   5. System lands user on the Discovery home view.
 - **Alternate / Exception Flows:**
   - *A1 (OAuth Sign-In):* User registers via supported OAuth provider (`FR-AUTH-003`) and chooses a unique handle.
-  - *E1 (Duplicate Email/Handle):* System prompts correction inline without creating duplicate accounts.
+  - *A2 (Guest Preview Policy — `CLQ-001`):* Unauthenticated visitors attempting to open protected discovery, room, or profile links are routed to Sign In / Register with post-auth redirect back to the requested resource.
+  - *E1 (Duplicate Email/Handle):* Username uniqueness shows field-level feedback; duplicate email returns an anti-enumeration generic response while alerting the registered email address (`FR-AUTH-001`).
 
 ---
 
@@ -200,13 +201,13 @@ Detailed verifiable requirements are cataloged in [non-functional-requirements.m
 ### 7.1 Summary of Confirmed Core Requirements
 Directly mandated by the project concept:
 - User registration, login, and account lifecycle (`MOD-01`, `FR-AUTH-001`, `FR-AUTH-002`, `FR-AUTH-006`).
-- User profile creation and management (`MOD-02`, `FR-PROF-001`–`FR-PROF-005`).
+- User profile creation and management (`MOD-02`, `FR-PROF-001`–`FR-PROF-003`, `FR-PROF-005`).
 - Music discovery and catalog search (`MOD-03`, `FR-DISC-001`–`FR-DISC-005`, `FR-DISC-007`).
-- Legal music and watch-together playback via official integrations (`MOD-04`, `FR-PLAY-001`–`FR-PLAY-005`, `FR-PLAY-007`, `FR-PLAY-008`, `NFR-COMP-001`–`NFR-COMP-003`).
-- Playlist creation and management (`MOD-05`, `FR-PLST-001`–`FR-PLST-004`, `FR-PLST-008`).
-- Listening rooms and watch-together synchronization (`MOD-06`, `FR-ROOM-001`–`FR-ROOM-008`, `FR-ROOM-010`, `FR-ROOM-012`).
-- Real-time chat and room chat moderation (`MOD-07`, `FR-CHAT-001`, `FR-CHAT-002`, `FR-CHAT-007`).
-- Social connections and user interactions (`MOD-08`, `FR-SOC-001`–`FR-SOC-008`).
+- Legal music and watch-together playback via official integrations (`MOD-04`, `FR-PLAY-001`–`FR-PLAY-005`, `FR-PLAY-007`–`FR-PLAY-009`, `NFR-COMP-001`–`NFR-COMP-003`).
+- Playlist creation and management (`MOD-05`, `FR-PLST-001`–`FR-PLST-003`, `FR-PLST-008`).
+- Listening rooms and watch-together synchronization (`MOD-06`, `FR-ROOM-001`, `FR-ROOM-002`, `FR-ROOM-004`–`FR-ROOM-008`, `FR-ROOM-012`).
+- Real-time chat (`MOD-07`, `FR-CHAT-001`, `FR-CHAT-002`).
+- Social connections and user interactions (`MOD-08`, `FR-SOC-001`–`FR-SOC-007`).
 
 ### 7.2 Assumptions Register (`ASM`)
 
@@ -226,27 +227,29 @@ Directly mandated by the project concept:
 | `ASM-012` | Operational baselines (99.5% uptime, daily backups, structured logging, API versioning) are appropriate for MVP. | `NFR-AVAIL-001`, `004`, `NFR-MAINT-002`–`004` |
 | `ASM-013` | Minimum user age eligibility and Terms/Privacy consent are legally necessary at signup. | `NFR-PRIV-005` |
 | `ASM-014` | WCAG 2.1 AA accessibility, reduced-motion safety, and full UTF-8 support are expected web standards. | `NFR-USAB-002`, `004`, `005` |
+| `ASM-015` | Standard account recovery, privacy visibility controls, room moderation/kick/ban/mute, and user blocking are essential baseline safety/security controls for a multi-user platform. | `FR-AUTH-005`, `010`–`013`, `FR-PROF-004`, `FR-PLST-004`, `FR-ROOM-003`, `010`, `FR-CHAT-007`, `FR-SOC-008` |
 
 ---
 
-## 8. Missing Information & Clarifications Needed (`CLQ`)
+## 8. Clarifications & Approved Defaults (`CLQ`)
 
-The following unresolved questions require stakeholder input before finalizing Phase 2 (System Architecture & Design):
+The following stakeholder questions have been resolved using the **Approved Baseline Defaults** (authorized during Phase 1 sign-off):
 
-| Clarification ID | Question / Ambiguity | Impacted Requirements | Recommended Default (If Unspecified) |
+| Clarification ID | Question / Ambiguity | Impacted Requirements | Approved Resolution (Default Applied) |
 | :--- | :--- | :--- | :--- |
-| `CLQ-001` | **Guest Access:** Should unauthenticated visitors (`ROLE-01`) be allowed to browse public discovery feeds, public profiles, or view public rooms (read-only), or is login strictly required? | `ROLE-01`, `FR-DISC-001`–`004`, `FR-PROF-005` | Require login for rooms/playback/profiles; allow landing page + optional read-only preview of public room titles. |
-| `CLQ-002` | **Authentication Methods:** Are email/password accounts mandatory, and which OAuth sign-in providers (Google, Spotify, Discord, Apple) are required at launch? | `FR-AUTH-001`, `FR-AUTH-003`, `EXT-003` | Email/password mandatory + Google and Spotify OAuth sign-in. |
-| `CLQ-003` | **Primary Music Streaming Integrations:** Which exact legal music APIs/SDKs must be supported in MVP (e.g., Spotify, Apple Music, SoundCloud, Jamendo/royalty-free)? | `FR-PLAY-001`, `FR-PLAY-003`, `EXT-001` | Spotify Web API/SDK + at least one open/no-paywall provider (e.g., SoundCloud or Jamendo/YouTube Audio) so non-subscribers can participate. |
-| `CLQ-004` | **Watch-Together Media Integrations:** Which exact video/media sources must "Watch supported media together" support (e.g., YouTube IFrame, Vimeo, Twitch, user-supplied public HLS/MP4 URLs)? | `FR-PLAY-004`, `FR-ROOM-001`, `EXT-002` | YouTube IFrame Player API (and optionally Vimeo) for MVP. |
-| `CLQ-005` | **Non-Premium Participant Experience:** In a Spotify-powered room, how should participants without a Spotify Premium account be handled (30s preview fallback, listen-only chat participation, or room provider filter)? | `FR-PLAY-002`, `FR-PLAY-007`, `TC-002` | Allow joining room chat with clear "Preview / Connect Premium account for full sync playback" banner, or use universal-access embeds (e.g., YouTube) in mixed rooms. |
-| `CLQ-006` | **External Playlist Import/Export:** Should users be able to import playlists from or export playlists to linked external accounts (e.g., Spotify)? | `FR-PLST-006` | Phase as Should/Could Have (one-way import from Spotify in MVP, or post-MVP). |
-| `CLQ-007` | **Collaborative Playlists:** Should multiple users be able to co-edit a shared playlist? | `FR-PLST-007`, `ROLE-02` | Include in specification as Could Have; defer implementation if MVP timeline is tight. |
-| `CLQ-008` | **Room Media Modes & Voice/Video Chat:** Can a single room mix music tracks and watch-together videos in the same queue, and is live microphone/webcam chat (WebRTC) excluded or desired? | `FR-ROOM-001`, `FR-CHAT-001` | Allow mixed or mode-selected rooms; exclude live mic/cam streaming in MVP (text chat + emoji reactions only). |
-| `CLQ-009` | **Room Control Model:** Should room playback always be strictly Host-controlled, or should Hosts be able to assign Co-Hosts (`ROLE-04`) or enable democratic/collaborative queue & skip voting? | `ROLE-03`, `ROLE-04`, `FR-ROOM-002`, `FR-ROOM-007`, `FR-ROOM-011` | Host controls playback by default; Host can toggle collaborative queueing and promote Co-Hosts. |
-| `CLQ-010` | **Host Disconnect Behavior:** When a Room Host unexpectedly loses connection or leaves, should the room close immediately, pause for a grace period, or auto-promote a Co-Host / longest-present user? | `FR-ROOM-012` | 3-minute reconnect grace period; auto-transfer to Co-Host if present, otherwise close cleanly after grace period. |
-| `CLQ-011` | **Direct Messaging (1:1 Chat):** Is real-time chat scoped strictly to listening/watch rooms, or should 1:1 Direct Messaging between friends also be supported? | `FR-CHAT-008`, `MOD-07` | Room chat is MVP Must Have; 1:1 DMs marked Could Have / Phase 2 unless requested. |
-| `CLQ-012` | **Social Connection Model:** Should user connections be asymmetric (`Follow`), symmetric (`Add Friend` with acceptance), or hybrid? | `FR-SOC-001`, `FR-SOC-003`, `MOD-08` | Mutual Friends (for private rooms/presence) or Follow + Mutual Friend detection. Confirm preferred UX. |
-| `CLQ-013` | **Scale & Room Capacity Targets:** What are the expected concurrent users, peak active rooms, and maximum participants per room for initial launch? | `NFR-SCAL-001`, `NFR-SCAL-002` | Target 1,000 concurrent users, 100 active rooms, default cap 50 participants/room. |
-| `CLQ-014` | **Moderation & Admin Scope:** Is a dedicated Moderator/Admin UI (`ROLE-05`, `ROLE-06`, `MOD-10`) required in the initial release, or only user-facing reporting/blocking + room host controls? | `ROLE-05`, `ROLE-06`, `MOD-10`, `FR-MODR-001`–`005` | Include user reporting/blocking in MVP + basic moderation review queue. |
-| `CLQ-015` | **Target Jurisdiction & Regulatory Compliance:** Which regions/regulations apply (GDPR, CCPA, COPPA age threshold 13+ vs 16+) and are there specific data-residency requirements? | `NFR-PRIV-004`, `NFR-PRIV-005` | Design for GDPR/CCPA baseline (consent, export/erasure, 13+/16+ configurable age gate). |
+| `CLQ-001` | **Guest Access:** Should unauthenticated visitors (`ROLE-01`) browse public discovery/rooms read-only, or is login required? | `ROLE-01`, `FR-DISC-001`–`004`, `FR-PROF-005` | **Resolved:** Login required for discovery/rooms/profiles; Guests see landing, legal notices, and auth flows. |
+| `CLQ-002` | **Authentication Methods:** Are email/password accounts mandatory, and which OAuth sign-in providers are required? | `FR-AUTH-001`, `FR-AUTH-003`, `EXT-003` | **Resolved:** Email/password mandatory + Google and Spotify OAuth sign-in supported. |
+| `CLQ-003` | **Primary Music Streaming Integrations:** Which exact legal music APIs/SDKs must be supported in MVP? | `FR-PLAY-001`, `FR-PLAY-003`, `EXT-001` | **Resolved:** Spotify Web API/SDK + open/royalty-free fallback (e.g., Jamendo/SoundCloud/YouTube Audio) so non-subscribers can participate. |
+| `CLQ-004` | **Watch-Together Media Integrations:** Which exact video/media sources must "Watch supported media together" support? | `FR-PLAY-004`, `FR-ROOM-001`, `EXT-002` | **Resolved:** YouTube IFrame Player API (and Vimeo Player SDK) for MVP. |
+| `CLQ-005` | **Non-Premium Participant Experience:** How should participants without Spotify Premium be handled in music rooms? | `FR-PLAY-002`, `FR-PLAY-007`, `TC-002` | **Resolved:** Allow room chat participation with 30s preview fallback or "Connect Premium for full sync" notice. |
+| `CLQ-006` | **External Playlist Import/Export:** Should users import/export playlists with external providers? | `FR-PLST-006` | **Resolved:** Included as `Could Have` (one-way external import supported in design, phased if needed). |
+| `CLQ-007` | **Collaborative Playlists:** Should multiple users co-edit a shared playlist? | `FR-PLST-007`, `ROLE-02` | **Resolved:** Included as `Could Have` in domain design. |
+| `CLQ-008` | **Room Media Modes & Voice/Video Chat:** Can a room mix audio/video, and is live mic/cam (WebRTC) excluded? | `FR-ROOM-001`, `FR-CHAT-001` | **Resolved:** Support Music, Watch-Together, or Mixed modes; exclude live mic/cam streaming (text chat + reactions only). |
+| `CLQ-009` | **Room Control Model:** Strictly Host-controlled, or Co-Hosts (`ROLE-04`) + collaborative queue? | `ROLE-03`, `ROLE-04`, `FR-ROOM-002`, `FR-ROOM-007`, `FR-ROOM-011` | **Resolved:** Host controls playback by default; Host may promote Co-Hosts (`ROLE-04`) and toggle collaborative queueing. |
+| `CLQ-010` | **Host Disconnect Behavior:** Immediate close, grace period, or auto-promote on unexpected disconnect? | `FR-ROOM-012` | **Resolved:** 3-minute reconnect grace period; auto-transfer to Co-Host if present, else close cleanly. |
+| `CLQ-011` | **Direct Messaging (1:1 Chat):** Scoped to rooms only, or include 1:1 DMs? | `FR-CHAT-008`, `MOD-07` | **Resolved:** Room chat is MVP `Must Have`; 1:1 DMs designated `Could Have` / Phase 2 extension. |
+| `CLQ-012` | **Social Connection Model:** Asymmetric Follow, symmetric Friends, or hybrid? | `FR-SOC-001`, `FR-SOC-003`, `MOD-08` | **Resolved:** Hybrid / Mutual Friend + Follow model (mutual acceptance unlocks Friends-Only rooms/presence). |
+| `CLQ-013` | **Scale & Room Capacity Targets:** Initial launch concurrency and room limits? | `NFR-SCAL-001`, `NFR-SCAL-002` | **Resolved:** Baseline 1,000 concurrent users, 100 active rooms, default 50 participants/room (max 200). |
+| `CLQ-014` | **Moderation & Admin Scope:** Is `MOD-10` portal included in initial release? | `ROLE-05`, `ROLE-06`, `MOD-10`, `FR-MODR-001`–`005` | **Resolved:** Include user reporting/blocking + basic moderator review queue and admin config in MVP architecture. |
+| `CLQ-015` | **Target Jurisdiction & Regulatory Compliance:** Applicable privacy & age rules? | `NFR-PRIV-004`, `NFR-PRIV-005` | **Resolved:** GDPR/CCPA baseline (consent, erasure, portable export, configurable 13+/16+ age gate). |
+| `CLQ-016` | **Assumed Supporting Features (`ASM-007`–`ASM-009`):** Include Notification Center (`MOD-09`), Mini-Player (`FR-PLAY-006`), History/Recommendations (`FR-PROF-006`, `FR-DISC-006`), and Chat Replies/History? | `MOD-09`, `FR-PLAY-006`, `FR-PROF-006`, `FR-DISC-006`, `FR-CHAT-003`–`006` | **Resolved:** Include `MOD-09` Notifications, Persistent Mini-Player, and Bounded Chat History/Replies in MVP (`Should Have`); Recommendations & History as `Could Have`. |

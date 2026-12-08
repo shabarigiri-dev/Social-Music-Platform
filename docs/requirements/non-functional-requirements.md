@@ -2,7 +2,7 @@
 
 **Document ID:** `REQ-DOC-NFR-001`  
 **Phase:** Phase 1 — Requirement Analysis  
-**Status:** Draft (Pending Stakeholder Review & Clarifications)  
+**Status:** Approved (Baseline v1.0 — Audit Corrections & Defaults Applied)  
 **Related Documents:**
 - [requirements.md](./requirements.md)
 - [user-roles.md](./user-roles.md)
@@ -25,7 +25,7 @@
 ### `NFR-PERF-001` — Web Application Responsiveness & UI Latency
 - **Classification:** Assumption (`ASM-011`) | **Impacted Modules:** All (`MOD-01`–`MOD-10`)
 - **Description:** Core authenticated UI interactions (page transitions, modal opens, playlist edits, player transport clicks) shall feel responsive to users.
-- **Target Metric:** Initial interactive view load ≤ 2.5 seconds on standard broadband; local UI interaction feedback ≤ 100 ms; standard REST/API responses ≤ 300 ms at P95 (excluding external provider latency).
+- **Target Metric:** Initial interactive view load ≤ 2.5 seconds on baseline broadband (≥ 10 Mbps download, < 50 ms RTT); local UI interaction feedback ≤ 100 ms; standard REST/API responses ≤ 300 ms at P95 (excluding external provider latency).
 - **Acceptance Criteria:** Measured via synthetic performance testing and browser performance profiling under baseline load.
 
 ### `NFR-PERF-002` — Discovery & Search Response Time
@@ -127,7 +127,7 @@
 ### `NFR-SEC-003` — Session Security & Token Lifecycle
 - **Classification:** Confirmed | **Impacted Modules:** `MOD-01`, `MOD-06`, `MOD-07`
 - **Description:** Authentication tokens/cookies and WebSocket handshakes shall be protected against hijacking, CSRF, and replay.
-- **Target Metric:** Cookies marked `HttpOnly`, `Secure`, and `SameSite=Lax` (or `Strict`); short-lived access tokens (≤ 15–60 min) with revocable refresh tokens; WebSocket connections authenticated during handshake and terminated on session revocation.
+- **Target Metric:** Cookies marked `HttpOnly`, `Secure`, and `SameSite=Lax` (or `Strict`); short-lived access tokens (≤ 15 minutes default, configurable ceiling 60 minutes) with revocable refresh tokens; WebSocket connections authenticated during handshake and terminated on session revocation.
 - **Acceptance Criteria:** Security tests confirm CSRF protection, expired token rejection, and immediate invalidation after logout (`FR-AUTH-006`).
 
 ### `NFR-SEC-004` — Role-Based Access Control (RBAC) & Object-Level Authorization
@@ -189,10 +189,10 @@
 - **Acceptance Criteria:** Access controls and audit trails verify scoped access.
 
 ### `NFR-PRIV-004` — Right to Access, Export & Erasure (GDPR/CCPA Alignment)
-- **Classification:** Assumption (`ASM-006`) / Clarification (`CLQ-015`) | **Impacted Modules:** `MOD-01`, `MOD-02`, `MOD-05`
-- **Description:** Users shall be able to delete their accounts (`FR-AUTH-008`) and optionally export their personal profile/playlist data, with clear privacy policy disclosure of data retention timelines.
-- **Target Metric:** Account deletion purges/anonymizes PII within ≤ 30 days (immediate revocation of active access and OAuth tokens).
-- **Acceptance Criteria:** Deletion workflow verified end-to-end across user profile, playlists, and token stores.
+- **Classification:** Assumption (`ASM-006`) / Approved Default (`CLQ-015`) | **Impacted Modules:** `MOD-01`, `MOD-02`, `MOD-05`
+- **Description:** Users shall be able to permanently delete their accounts (`FR-AUTH-008`) and request export of their personal profile and playlist data (`FR-AUTH-012`), with clear privacy policy disclosure of data retention timelines.
+- **Target Metric:** Account deletion purges/anonymizes PII within ≤ 30 days (immediate revocation of active access and OAuth tokens); data export generated in portable JSON format.
+- **Acceptance Criteria:** Deletion and export workflows verified end-to-end across user profile, playlists, and token stores.
 
 ### `NFR-PRIV-005` — Minimum Age & Consent Disclosure
 - **Classification:** Assumption (`ASM-013`) / Clarification (`CLQ-015`) | **Impacted Modules:** `MOD-01`

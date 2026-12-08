@@ -2,7 +2,7 @@
 
 **Document ID:** `REQ-DOC-ROLES-001`  
 **Phase:** Phase 1 — Requirement Analysis  
-**Status:** Draft (Pending Stakeholder Review & Clarifications)  
+**Status:** Approved (Baseline v1.0 — Audit Corrections & Defaults Applied)  
 **Related Documents:**
 - [requirements.md](./requirements.md)
 - [application-modules.md](./application-modules.md)
@@ -28,8 +28,8 @@ To satisfy project documentation standards, each role is tagged as:
 - **Scope:** Global (Pre-authentication)
 - **Description:** An unauthenticated visitor accessing the public web application URL.
 - **Confirmed / Assumed Capabilities:**
-  - View the landing page, platform overview, legal notices, and registration/login screens (`FR-AUTH-001`, `FR-AUTH-002`).
-  - *(Assumed — Pending `CLQ-001`)* Browse public music discovery pages or view public listening room previews in read-only mode without playback, chat, or social actions.
+  - View the landing page, platform overview, legal notices (`FR-AUTH-013`), and registration/login screens (`FR-AUTH-001`, `FR-AUTH-002`).
+  - *(Approved Default — `CLQ-001`)* Core discovery, profiles, and rooms require authentication; Guests see only the landing page, legal notices, and registration/login flows (plus optional read-only public room titles if enabled).
 - **Restrictions:**
   - Cannot create playlists, persist preferences, link external streaming accounts, create or participate in rooms, send chat messages, or follow/connect with users.
 - **Role Transition:** Transitions to `ROLE-02` (Registered User) upon completing registration and authentication.
@@ -82,7 +82,7 @@ To satisfy project documentation standards, each role is tagged as:
   - Inherits all `ROLE-02` capabilities.
   - Manage room queue items (add/remove/reorder) if enabled by Host (`FR-ROOM-007`).
   - *(Optional per room setting)* Control playback (play/pause/skip) (`CLQ-009`).
-  - Delete chat messages, mute/timeout participants in chat, and kick participants from the room (`FR-CHAT-007`, `FR-ROOM-010`).
+  - Delete chat messages, mute/timeout participants in chat, and kick or room-ban disruptive non-Host participants (`FR-CHAT-007`, `FR-ROOM-010`); only the `ROLE-03` Room Host may unban users or demote Co-Hosts.
 - **Restrictions:**
   - Cannot delete the room, change room ownership, or demote the `ROLE-03` Room Host.
 
@@ -133,26 +133,28 @@ Global Roles:
 
 ## 4. Role-Based Access Control (RBAC) Matrix
 
-**Legend:** `A` = Allowed | `C` = Conditional (depends on room/privacy settings or ownership) | `N` = Not Allowed | `?` = Pending Clarification
+**Legend:** `A` = Allowed | `C` = Conditional (depends on room/privacy settings, ownership, or scoped incident report) | `N` = Not Allowed
 
 | Capability / Module Action | `ROLE-01` Guest | `ROLE-02` Registered User | `ROLE-03` Room Host | `ROLE-04` Room Co-Host | `ROLE-05` Platform Mod | `ROLE-06` Platform Admin |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **MOD-01: Register / Login / Password Reset** | A | A | A | A | A | A |
+| **MOD-01: Register / Login** | A | N (Redirect) | N (Redirect) | N (Redirect) | N (Redirect) | N (Redirect) |
+| **MOD-01: Password Reset / Recovery & Legal Notices** | A | A | A | A | A | A |
 | **MOD-01: Link External Media Account (OAuth)** | N | A | A | A | A | A |
 | **MOD-02: Create / Edit Own Profile** | N | A | A | A | A | A |
-| **MOD-02: View Public User Profiles** | ? (`CLQ-001`) | A | A | A | A | A |
-| **MOD-03: Search & Discover Music/Media** | ? (`CLQ-001`) | A | A | A | A | A |
+| **MOD-02: View Public User Profiles** | N (`CLQ-001`) | A | A | A | A | A |
+| **MOD-03: Search & Discover Music/Media** | N (`CLQ-001`) | A | A | A | A | A |
 | **MOD-04: Solo Media Playback (Legal Integration)** | N | A | A | A | A | A |
 | **MOD-05: Create / Edit / Delete Own Playlists** | N | A | A | A | A | A |
-| **MOD-05: Edit Collaborative Playlists** | N | C | C | C | N | N |
+| **MOD-05: Edit Collaborative Playlists** | N | C | C | C | C | C |
 | **MOD-06: Create Listening / Watch Room** | N | A | A | A | A | A |
-| **MOD-06: Join Public Room** | ? (`CLQ-001`) | A | A | A | A (Audit) | A (Audit) |
-| **MOD-06: Join Private / Invite-Only Room** | N | C | A | C | N | N |
-| **MOD-06: Control Room Playback (Play/Pause/Seek)** | N | N | A | C (`CLQ-009`) | N | N |
-| **MOD-06: Manage Room Queue** | N | C | A | A | N | N |
-| **MOD-06: Kick / Ban User from Room** | N | N | A | A | A (Close/Act) | A |
-| **MOD-06: Close Room / Transfer Host** | N | N | A | N | C (Force Close) | C (Force Close) |
-| **MOD-07: Send Real-Time Chat & Reactions** | N | C (If not muted) | A | A | N | N |
+| **MOD-06: Join Public Room** | N (`CLQ-001`) | A | A | A | A (Incl. Audit) | A (Incl. Audit) |
+| **MOD-06: Join Private / Invite-Only Room** | N | C | A | C | C (Invite only) | C (Invite only) |
+| **MOD-06: Control Room Playback (Play/Pause/Seek)** | N | N | A | C (`CLQ-009`) | C (If Host) | C (If Host) |
+| **MOD-06: Manage Room Queue** | N | C | A | A | C (If Host/Collab) | C (If Host/Collab) |
+| **MOD-06: Kick / Ban User from Room** | N | N | A | A (Non-Host) | C (If Host) | C (If Host) |
+| **MOD-06: Unban User from Room** | N | N | A | N | C (If Host) | C (If Host) |
+| **MOD-06: Close Room / Transfer Host** | N | N | A | N | C (Force Close Reported) | C (Force Close Reported) |
+| **MOD-07: Send Real-Time Chat & Reactions** | N | C (If not muted) | A | A | C (If not muted) | C (If not muted) |
 | **MOD-07: Delete Chat Message / Mute Participant** | N | C (Own msg) | A (Room) | A (Room) | A (Global) | A (Global) |
 | **MOD-08: Follow / Friend / Invite / Block Users** | N | A | A | A | A | A |
 | **MOD-09: Receive / Manage Notifications** | N | A | A | A | A | A |
@@ -162,10 +164,10 @@ Global Roles:
 
 ---
 
-## 5. Role-Related Clarifications Needed
+## 5. Role-Related Clarifications (Resolved via Approved Defaults)
 
-| Clarification ID | Question | Impacted Roles | Default Assumption (If Unanswered) |
+| Clarification ID | Question | Impacted Roles | Approved Resolution |
 | :--- | :--- | :--- | :--- |
-| `CLQ-001` | Can unauthenticated `ROLE-01` Guests browse public discovery pages, profiles, or view public rooms (read-only), or is the entire application behind login? | `ROLE-01`, `ROLE-02` | Guests only see landing/login/registration pages; core features require login. |
-| `CLQ-009` | Should `ROLE-03` Room Hosts be able to delegate co-host/moderator privileges (`ROLE-04`) and allow collaborative playback/queue control? | `ROLE-03`, `ROLE-04` | Support optional co-host role and host-configurable collaborative queue; playback remains Host-only by default. |
-| `CLQ-014` | Is a separate administrative/moderation portal (`ROLE-05`, `ROLE-06`) included in MVP scope, or only user self-service reporting/blocking initially? | `ROLE-05`, `ROLE-06` | Include basic abuse reporting + admin/moderator review capability in requirements; scope phasing TBD. |
+| `CLQ-001` | Can unauthenticated `ROLE-01` Guests browse public discovery pages, profiles, or view public rooms (read-only), or is the entire application behind login? | `ROLE-01`, `ROLE-02` | **Resolved (Default):** Guests only see landing/legal/login/registration pages; core features require login. |
+| `CLQ-009` | Should `ROLE-03` Room Hosts be able to delegate co-host/moderator privileges (`ROLE-04`) and allow collaborative playback/queue control? | `ROLE-03`, `ROLE-04` | **Resolved (Default):** Support optional co-host role (`ROLE-04`) and host-configurable collaborative queue; playback remains Host-only by default. |
+| `CLQ-014` | Is a separate administrative/moderation portal (`ROLE-05`, `ROLE-06`) included in MVP scope, or only user self-service reporting/blocking initially? | `ROLE-05`, `ROLE-06` | **Resolved (Default):** Include basic abuse reporting + admin/moderator review capability in MVP architecture. |

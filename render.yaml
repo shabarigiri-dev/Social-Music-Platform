@@ -1,0 +1,37 @@
+# Render Free Web Service Blueprint ($0 Tier — No Auto-Deploy)
+# Review before importing in Render Dashboard. Supply secret values interactively in Render UI.
+services:
+  - type: web
+    name: soundsync-api
+    runtime: node
+    plan: free
+    rootDir: backend
+    autoDeploy: false
+    buildCommand: npm ci && npx prisma generate && npm run build
+    startCommand: npx prisma migrate deploy && npm run start
+    healthCheckPath: /api/v1/health/live
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: CORS_ORIGIN
+        sync: false
+      - key: COOKIE_SAME_SITE
+        value: none
+      - key: DATABASE_URL
+        sync: false
+      - key: EPHEMERAL_STORE_DRIVER
+        value: memory
+      - key: EMAIL_DRIVER
+        value: console
+      - key: STORAGE_DRIVER
+        value: disabled
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      - key: JWT_REFRESH_SECRET
+        generateValue: true
+      - key: OAUTH_ENCRYPTION_KEY
+        generateValue: true
+      - key: ACCESS_TOKEN_TTL_SECONDS
+        value: "900"
+      - key: REFRESH_TOKEN_TTL_DAYS
+        value: "14"

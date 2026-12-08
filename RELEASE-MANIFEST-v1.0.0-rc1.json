@@ -1,0 +1,49 @@
+{
+  "product": "SoundSync — Social Music & Watch-Together Platform",
+  "version": "v1.0.0-rc1",
+  "releaseDate": "2026-12-07",
+  "releaseFreezeStatus": "FROZEN_FOR_HANDOVER_PENDING_CLOUD_APPROVAL",
+  "architecture": {
+    "pattern": "Modular Monolith (MOD-01 through MOD-10)",
+    "frontend": "React 19 + TypeScript 5.8 + Vite 8 + Tailwind CSS 4",
+    "backend": "Node.js 26 + Express 5 + Socket.IO 4.8 + TypeScript 5.8",
+    "database": "MySQL 8.4 LTS (Local Dev) / TiDB Cloud Starter (Target Cloud)",
+    "orm": "Prisma 6.19.3 (33 models, 1 SQL migration)",
+    "hostingTargetFreeTier": {
+      "frontend": "Vercel Hobby (*.vercel.app)",
+      "backend": "Render Free Web Service (*.onrender.com)",
+      "database": "TiDB Cloud Starter ($0, TLS port 4000)",
+      "estimatedMonthlyCostUsd": 0
+    }
+  },
+  "verificationBaseline": {
+    "frontend": {
+      "typecheck": "PASS (0 errors)",
+      "lint": "PASS (0 errors)",
+      "tests": "PASS (5/5)",
+      "build": "PASS"
+    },
+    "backend": {
+      "prismaValidate": "PASS",
+      "migrateStatus": "PASS",
+      "typecheck": "PASS (0 errors)",
+      "lint": "PASS (0 errors)",
+      "tests": "PASS (13/13)",
+      "build": "PASS"
+    },
+    "secretsScan": {
+      "trackedEnvFiles": 0,
+      "frontendDistSecrets": 0
+    }
+  },
+  "counts": {
+    "backendSrc": 40,
+    "backendTests": 3,
+    "backendPrisma": 3,
+    "frontendSrc": 21,
+    "docsCustomer": 10,
+    "docsImplementation": 7,
+    "docsBaselines": 14
+  },
+  "totalTrackedReleaseFiles": 136
+}

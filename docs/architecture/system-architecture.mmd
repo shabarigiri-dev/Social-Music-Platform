@@ -1,0 +1,70 @@
+flowchart TB
+    subgraph Client["Client Tier (Browser - React SPA + Tailwind CSS + TypeScript AD-001)"]
+        UI["React Views & Persistent AppShell (MOD-01..MOD-10)"]
+        Store["Client State (TanStack Query + Zustand)"]
+        SyncCtrl["Client Playback Sync Controller (Drift Check & Autoplay Prompt)"]
+        Adapters["Provider-Independent IPlaybackAdapter (AD-004b: Jamendo Dev / Policy-Gated SDKs)"]
+        UI --> Store
+        Store --> SyncCtrl
+        SyncCtrl --> Adapters
+    end
+
+    subgraph Edge["Perimeter & Transport (TLS 1.2+/1.3)"]
+        Proxy["Reverse Proxy / HTTPS + WSS Termination"]
+    end
+
+    subgraph Backend["Application Tier (Single-Region MVP Modular Monolith - Node.js + TypeScript AD-001, AD-003, AD-004d)"]
+        subgraph REST["Express.js REST API (/api/v1)"]
+            Middleware["Security Middleware (Helmet CSP, CORS, Rate Limit, JWT Auth, RBAC, Zod)"]
+            Controllers["Thin Domain Controllers"]
+        end
+
+        subgraph Realtime["Socket.IO Real-Time Gateway (/realtime - Realizes EXT-004)"]
+            WSAuth["Handshake JWT Guard"]
+            WSHandlers["Room Sync, Queue, Chat, Presence & Grace Timers"]
+        end
+
+        subgraph Services["Domain Services & Integration Adapters (MOD-01..MOD-10)"]
+            DomainSvc["Auth, Profile, Discovery, Playlist, Room, Chat, Social, Notif, Moderation"]
+            ExtAdapters["External Adapters (OAuth PKCE, AES-256-GCM Vault, Catalog Cache, URL Validator, Email, Filter)"]
+            EventBus["Internal Domain EventBus"]
+            DomainSvc <--> EventBus
+            DomainSvc --> ExtAdapters
+        end
+
+        Middleware --> Controllers --> DomainSvc
+        WSAuth --> WSHandlers --> DomainSvc
+    end
+
+    subgraph Data["Data & Ephemeral State Tier"]
+        MySQL[("MySQL + Stable Prisma ORM (Permanent Relational Store - AD-002, AD-004a)")]
+        Redis[("Redis-Compatible Store / Dev In-Memory (Staged Sync, Cache, Rate Limits - AD-002)")]
+        ObjStore[("EXT-006: Storage Interface (Local Dev / Deferred Managed Prod - AD-004c)")]
+    end
+
+    subgraph External["External Legal Services (EXT-001..EXT-007)"]
+        MusicExt["EXT-001: Music Providers (Provider-Independent / Jamendo Dev / Policy-Gated - AD-004b)"]
+        VideoExt["EXT-002: Video Embeds (YouTube IFrame / Vimeo - Policy-Gated AD-004b)"]
+        OAuthExt["EXT-003: OAuth Identity (Google / Spotify)"]
+        EmailExt["EXT-005: Email Interface (Local Dev / Deferred Managed Prod - AD-004c)"]
+        FilterExt["EXT-007: Content / Profanity Filter"]
+    end
+
+    UI -- "HTTPS REST (JSON + HttpOnly Refresh Cookie)" --> Proxy
+    Store -- "WSS (Socket.IO Sync, Chat, Presence)" --> Proxy
+    Proxy --> Middleware
+    Proxy --> WSAuth
+
+    Adapters -- "Direct Authorized Media Streams (Zero Backend Proxy - TC-001)" --> MusicExt
+    Adapters -- "Direct Official Embed Streams (Zero Backend Proxy - TC-001)" --> VideoExt
+
+    DomainSvc -- "Parameterized SQL Queries" --> MySQL
+    DomainSvc -- "Sync Snapshots / Cache / Rate Limits" --> Redis
+    WSHandlers -- "Multi-Node Pub/Sub Fan-Out" --> Redis
+    ExtAdapters -- "Validated User Images Only" --> ObjStore
+
+    ExtAdapters -- "Catalog Search & Token Exchange" --> MusicExt
+    ExtAdapters -- "Video Metadata & Embed Validation" --> VideoExt
+    ExtAdapters -- "OIDC / OAuth PKCE" --> OAuthExt
+    ExtAdapters -- "Verification & Security Alerts" --> EmailExt
+    ExtAdapters -- "Text Safety Screening" --> FilterExt

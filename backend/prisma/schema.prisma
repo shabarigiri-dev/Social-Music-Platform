@@ -1,0 +1,765 @@
+// Complete Relational Schema for Social Music & Watch-Together Platform (P3-02)
+// Database: MySQL 8.4 LTS (social_platform_dev) via Stable Prisma 6.19.3 (AD-004a)
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// ==========================================
+// ENUMS
+// ==========================================
+
+enum GlobalRole {
+  USER
+  PLATFORM_MOD
+  PLATFORM_ADMIN
+}
+
+enum AccountStatus {
+  ACTIVE
+  SUSPENDED
+  BANNED
+  DELETED
+}
+
+enum VerificationPurpose {
+  EMAIL_VERIFY
+  PASSWORD_RESET
+  EMAIL_CHANGE
+}
+
+enum VisibilityLevel {
+  PUBLIC
+  FRIENDS_ONLY
+  PRIVATE
+}
+
+enum DmPolicy {
+  FRIENDS_ONLY
+  NOBODY
+}
+
+enum ThemePreference {
+  DARK
+  LIGHT
+}
+
+enum MediaProvider {
+  JAMENDO
+  SPOTIFY
+  YOUTUBE
+  VIMEO
+  SAMPLE_CC
+}
+
+enum MediaType {
+  TRACK
+  VIDEO
+}
+
+enum RoomMode {
+  MUSIC
+  WATCH_TOGETHER
+  MIXED
+}
+
+enum RoomStatus {
+  ACTIVE
+  CLOSED
+}
+
+enum QueuePolicy {
+  HOST_ONLY
+  COLLABORATIVE
+}
+
+enum RoomRole {
+  HOST
+  CO_HOST
+  LISTENER
+}
+
+enum ParticipantStatus {
+  ACTIVE
+  PENDING_APPROVAL
+  LEFT
+}
+
+enum QueueItemStatus {
+  QUEUED
+  PLAYING
+  PLAYED
+  SKIPPED
+}
+
+enum InviteStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  EXPIRED
+}
+
+enum ChatMessageType {
+  TEXT
+  SYSTEM
+}
+
+enum FriendRequestStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  CANCELLED
+}
+
+enum ActivityType {
+  JOINED_ROOM
+  CREATED_ROOM
+  CREATED_PLAYLIST
+  LIKED_PLAYLIST
+  BECAME_FRIENDS
+}
+
+enum NotificationCategory {
+  FRIEND_REQUEST
+  FRIEND_ACCEPTED
+  ROOM_INVITE
+  PLAYLIST_COLLAB
+  MODERATION
+  SYSTEM
+}
+
+enum ReportTargetType {
+  USER
+  ROOM
+  CHAT_MESSAGE
+  PLAYLIST
+}
+
+enum ReportStatus {
+  OPEN
+  RESOLVED
+  DISMISSED
+}
+
+enum ModerationActionType {
+  WARN
+  MUTE
+  FORCE_CLOSE_ROOM
+  SUSPEND
+  BAN
+  LIFT_SUSPENSION
+  DISMISS
+}
+
+// ==========================================
+// MOD-01: AUTHENTICATION & ACCOUNT MANAGEMENT
+// ==========================================
+
+model Account {
+  id            String        @id @default(uuid()) @db.Char(36)
+  email         String        @unique @db.VarChar(191)
+  username      String        @unique @db.VarChar(40)
+  passwordHash  String        @db.VarChar(255)
+  globalRole    GlobalRole    @default(USER)
+  accountStatus AccountStatus @default(ACTIVE)
+  emailVerified Boolean       @default(false)
+  mfaEnabled    Boolean       @default(false)
+  mfaSecretEnc  String?       @db.Text
+  tosAcceptedAt DateTime?
+  suspendedUntil DateTime?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  sessions              SessionToken[]
+  verificationTokens    VerificationToken[]
+  oauthIdentities       OAuthIdentity[]
+  profile               UserProfile?
+  listeningHistory      ListeningHistoryEntry[]
+  searchHistory         SearchHistoryEntry[]
+  providerConnections   ProviderConnection[]
+  ownedPlaylists        Playlist[]               @relation("PlaylistOwner")
+  playlistAdditions     PlaylistItem[]           @relation("PlaylistItemAdder")
+  playlistCollaborations PlaylistCollaborator[]
+  playlistLikes         PlaylistLike[]
+  hostedRooms           Room[]                   @relation("RoomHost")
+  roomMemberships       RoomParticipant[]
+  roomQueueAdditions    RoomQueueItem[]          @relation("QueueItemAdder")
+  roomPlayEvents        RoomPlayedHistory[]
+  roomBansReceived      RoomBan[]                @relation("BannedUser")
+  roomBansIssued        RoomBan[]                @relation("BannedBy")
+  roomInvitesSent       RoomInvite[]             @relation("RoomInviteSender")
+  roomInvitesReceived   RoomInvite[]             @relation("RoomInviteRecipient")
+  chatMessages          ChatMessage[]
+  chatReactions         ChatReaction[]
+  roomChatMutesReceived RoomChatMute[]           @relation("MutedUser")
+  roomChatMutesIssued   RoomChatMute[]           @relation("MutedBy")
+  friendshipsAsOne      Friendship[]             @relation("FriendshipUserOne")
+  friendshipsAsTwo      Friendship[]             @relation("FriendshipUserTwo")
+  friendRequestsSent    FriendRequest[]          @relation("FriendRequestSender")
+  friendRequestsRecv    FriendRequest[]          @relation("FriendRequestRecipient")
+  blocksInitiated       UserBlock[]              @relation("BlockBlocker")
+  blocksReceived        UserBlock[]              @relation("BlockBlocked")
+  activities            ActivityLog[]
+  notificationsReceived Notification[]           @relation("NotificationRecipient")
+  notificationsActed    Notification[]           @relation("NotificationActor")
+  notificationPref      NotificationPreference?
+  reportsSubmitted      AbuseReport[]            @relation("ReportReporter")
+  moderationIssued      ModerationAction[]       @relation("ModerationModerator")
+  moderationTargeted    ModerationAction[]       @relation("ModerationTarget")
+
+  @@index([accountStatus])
+  @@index([globalRole])
+}
+
+model SessionToken {
+  id          String    @id @default(uuid()) @db.Char(36)
+  accountId   String    @db.Char(36)
+  tokenFamily String    @db.Char(36)
+  tokenHash   String    @unique @db.Char(64)
+  userAgent   String?   @db.VarChar(255)
+  ipHash      String?   @db.Char(64)
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId, revokedAt])
+  @@index([tokenFamily])
+}
+
+model VerificationToken {
+  id          String              @id @default(uuid()) @db.Char(36)
+  accountId   String              @db.Char(36)
+  purpose     VerificationPurpose
+  targetEmail String?             @db.VarChar(191)
+  tokenHash   String              @unique @db.Char(64)
+  expiresAt   DateTime
+  consumedAt  DateTime?
+  createdAt   DateTime            @default(now())
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId, purpose])
+}
+
+model OAuthIdentity {
+  id              String   @id @default(uuid()) @db.Char(36)
+  accountId       String   @db.Char(36)
+  provider        String   @db.VarChar(40)
+  providerSubject String   @db.VarChar(191)
+  createdAt       DateTime @default(now())
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerSubject])
+  @@index([accountId])
+}
+
+// ==========================================
+// MOD-02: USER PROFILES & PREFERENCES
+// ==========================================
+
+model UserProfile {
+  id                    String          @id @default(uuid()) @db.Char(36)
+  accountId             String          @unique @db.Char(36)
+  displayName           String          @db.VarChar(80)
+  bio                   String?         @db.Text
+  avatarUrl             String?         @db.VarChar(500)
+  favoriteGenres        Json?
+  pinnedPlaylistId      String?         @db.Char(36)
+  pinnedTrackId         String?         @db.Char(36)
+  profileVisibility     VisibilityLevel @default(PUBLIC)
+  activityVisibility    VisibilityLevel @default(PUBLIC)
+  dmPolicy              DmPolicy        @default(FRIENDS_ONLY)
+  theme                 ThemePreference @default(DARK)
+  defaultVolume         Float           @default(0.8)
+  reducedMotion         Boolean         @default(false)
+  captionsEnabled       Boolean         @default(false)
+  hideFloatingReactions Boolean         @default(false)
+  createdAt             DateTime        @default(now())
+  updatedAt             DateTime        @updatedAt
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+}
+
+model ListeningHistoryEntry {
+  id         String   @id @default(uuid()) @db.Char(36)
+  accountId  String   @db.Char(36)
+  mediaRefId String   @db.Char(36)
+  roomId     String?  @db.Char(36)
+  playedAt   DateTime @default(now())
+
+  account  Account        @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  mediaRef MediaReference @relation(fields: [mediaRefId], references: [id], onDelete: Cascade)
+  room     Room?          @relation(fields: [roomId], references: [id], onDelete: SetNull)
+
+  @@index([accountId, playedAt])
+}
+
+model SearchHistoryEntry {
+  id        String   @id @default(uuid()) @db.Char(36)
+  accountId String   @db.Char(36)
+  query     String   @db.VarChar(191)
+  mediaType String?  @db.VarChar(30)
+  createdAt DateTime @default(now())
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId, createdAt])
+}
+
+// ==========================================
+// MOD-03 & MOD-04: MUSIC DISCOVERY & LEGAL PLAYBACK
+// ==========================================
+
+model ProviderConnection {
+  id              String   @id @default(uuid()) @db.Char(36)
+  accountId       String   @db.Char(36)
+  provider        String   @db.VarChar(40)
+  accessTokenEnc  String   @db.Text
+  refreshTokenEnc String?  @db.Text
+  scope           String?  @db.VarChar(255)
+  entitlementTier String?  @db.VarChar(40)
+  expiresAt       DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, provider])
+}
+
+model MediaReference {
+  id               String        @id @default(uuid()) @db.Char(36)
+  provider         MediaProvider
+  externalId       String        @db.VarChar(191)
+  mediaType        MediaType     @default(TRACK)
+  title            String        @db.VarChar(191)
+  artistName       String        @db.VarChar(191)
+  artistExternalId String?       @db.VarChar(191)
+  albumTitle       String?       @db.VarChar(191)
+  category         String?       @db.VarChar(80)
+  durationMs       Int           @default(0)
+  artworkUrl       String?       @db.VarChar(500)
+  streamUrl        String?       @db.VarChar(500)
+  externalUrl      String?       @db.VarChar(500)
+  licenseInfo      String?       @db.VarChar(255)
+  isEmbeddable     Boolean       @default(true)
+  isFeatured       Boolean       @default(false)
+  playCount        Int           @default(0)
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  playlistItems    PlaylistItem[]
+  roomQueueItems   RoomQueueItem[]
+  roomPlayHistory  RoomPlayedHistory[]
+  listeningHistory ListeningHistoryEntry[]
+
+  @@unique([provider, externalId])
+  @@index([mediaType, category])
+  @@index([artistExternalId])
+  @@index([isFeatured])
+}
+
+// ==========================================
+// MOD-05: PLAYLIST MANAGEMENT
+// ==========================================
+
+model Playlist {
+  id              String          @id @default(uuid()) @db.Char(36)
+  ownerId         String          @db.Char(36)
+  title           String          @db.VarChar(120)
+  description     String?         @db.Text
+  coverUrl        String?         @db.VarChar(500)
+  visibility      VisibilityLevel @default(PUBLIC)
+  isCollaborative Boolean         @default(false)
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  owner         Account                @relation("PlaylistOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  items         PlaylistItem[]
+  collaborators PlaylistCollaborator[]
+  likes         PlaylistLike[]
+
+  @@index([ownerId])
+  @@index([visibility])
+}
+
+model PlaylistItem {
+  id            String   @id @default(uuid()) @db.Char(36)
+  playlistId    String   @db.Char(36)
+  mediaRefId    String   @db.Char(36)
+  addedById     String   @db.Char(36)
+  position      Int
+  isUnavailable Boolean  @default(false)
+  createdAt     DateTime @default(now())
+
+  playlist Playlist       @relation(fields: [playlistId], references: [id], onDelete: Cascade)
+  mediaRef MediaReference @relation(fields: [mediaRefId], references: [id], onDelete: Restrict)
+  addedBy  Account        @relation("PlaylistItemAdder", fields: [addedById], references: [id], onDelete: Cascade)
+
+  @@unique([playlistId, mediaRefId])
+  @@index([playlistId, position])
+}
+
+model PlaylistCollaborator {
+  id         String   @id @default(uuid()) @db.Char(36)
+  playlistId String   @db.Char(36)
+  accountId  String   @db.Char(36)
+  createdAt  DateTime @default(now())
+
+  playlist Playlist @relation(fields: [playlistId], references: [id], onDelete: Cascade)
+  account  Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([playlistId, accountId])
+}
+
+model PlaylistLike {
+  id         String   @id @default(uuid()) @db.Char(36)
+  playlistId String   @db.Char(36)
+  accountId  String   @db.Char(36)
+  createdAt  DateTime @default(now())
+
+  playlist Playlist @relation(fields: [playlistId], references: [id], onDelete: Cascade)
+  account  Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([playlistId, accountId])
+}
+
+// ==========================================
+// MOD-06: LISTENING ROOMS & WATCH-TOGETHER
+// ==========================================
+
+model Room {
+  id              String          @id @default(uuid()) @db.Char(36)
+  hostId          String          @db.Char(36)
+  title           String          @db.VarChar(120)
+  description     String?         @db.Text
+  tags            Json?
+  mode            RoomMode        @default(MUSIC)
+  visibility      VisibilityLevel @default(PUBLIC)
+  inviteCode      String          @unique @db.VarChar(32)
+  passcodeHash    String?         @db.VarChar(255)
+  maxParticipants Int             @default(50)
+  status          RoomStatus      @default(ACTIVE)
+  closedReason    String?         @db.VarChar(120)
+  lastActivityAt  DateTime        @default(now())
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  closedAt        DateTime?
+
+  host             Account                 @relation("RoomHost", fields: [hostId], references: [id], onDelete: Cascade)
+  settings         RoomSettings?
+  participants     RoomParticipant[]
+  queueItems       RoomQueueItem[]
+  playedHistory    RoomPlayedHistory[]
+  bans             RoomBan[]
+  invites          RoomInvite[]
+  chatMessages     ChatMessage[]
+  chatMutes        RoomChatMute[]
+  listeningEntries ListeningHistoryEntry[]
+
+  @@index([status, visibility])
+  @@index([hostId])
+}
+
+model RoomSettings {
+  id                String      @id @default(uuid()) @db.Char(36)
+  roomId            String      @unique @db.Char(36)
+  queuePolicy       QueuePolicy @default(HOST_ONLY)
+  perUserQueueLimit Int         @default(5)
+  requireApproval   Boolean     @default(false)
+  isLocked          Boolean     @default(false)
+  slowModeSeconds   Int         @default(0)
+  updatedAt         DateTime    @updatedAt
+
+  room Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+}
+
+model RoomParticipant {
+  id        String            @id @default(uuid()) @db.Char(36)
+  roomId    String            @db.Char(36)
+  accountId String            @db.Char(36)
+  roomRole  RoomRole          @default(LISTENER)
+  status    ParticipantStatus @default(ACTIVE)
+  joinedAt  DateTime          @default(now())
+  leftAt    DateTime?
+
+  room    Room    @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([roomId, accountId])
+  @@index([roomId, status])
+}
+
+model RoomQueueItem {
+  id         String          @id @default(uuid()) @db.Char(36)
+  roomId     String          @db.Char(36)
+  mediaRefId String          @db.Char(36)
+  addedById  String          @db.Char(36)
+  position   Int
+  status     QueueItemStatus @default(QUEUED)
+  createdAt  DateTime        @default(now())
+
+  room     Room           @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  mediaRef MediaReference @relation(fields: [mediaRefId], references: [id], onDelete: Restrict)
+  addedBy  Account        @relation("QueueItemAdder", fields: [addedById], references: [id], onDelete: Cascade)
+
+  @@index([roomId, status, position])
+}
+
+model RoomPlayedHistory {
+  id         String   @id @default(uuid()) @db.Char(36)
+  roomId     String   @db.Char(36)
+  mediaRefId String   @db.Char(36)
+  playedById String?  @db.Char(36)
+  playedAt   DateTime @default(now())
+
+  room     Room           @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  mediaRef MediaReference @relation(fields: [mediaRefId], references: [id], onDelete: Restrict)
+  playedBy Account?       @relation(fields: [playedById], references: [id], onDelete: SetNull)
+
+  @@index([roomId, playedAt])
+}
+
+model RoomBan {
+  id           String   @id @default(uuid()) @db.Char(36)
+  roomId       String   @db.Char(36)
+  bannedUserId String   @db.Char(36)
+  bannedById   String?  @db.Char(36)
+  reason       String?  @db.VarChar(255)
+  createdAt    DateTime @default(now())
+
+  room       Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  bannedUser Account  @relation("BannedUser", fields: [bannedUserId], references: [id], onDelete: Cascade)
+  bannedBy   Account? @relation("BannedBy", fields: [bannedById], references: [id], onDelete: SetNull)
+
+  @@unique([roomId, bannedUserId])
+}
+
+model RoomInvite {
+  id          String       @id @default(uuid()) @db.Char(36)
+  roomId      String       @db.Char(36)
+  senderId    String       @db.Char(36)
+  recipientId String       @db.Char(36)
+  status      InviteStatus @default(PENDING)
+  createdAt   DateTime     @default(now())
+  expiresAt   DateTime
+
+  room      Room    @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  sender    Account @relation("RoomInviteSender", fields: [senderId], references: [id], onDelete: Cascade)
+  recipient Account @relation("RoomInviteRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+
+  @@index([recipientId, status])
+  @@index([roomId, recipientId])
+}
+
+// ==========================================
+// MOD-07: REAL-TIME CHAT & REACTIONS
+// ==========================================
+
+model ChatMessage {
+  id          String          @id @default(uuid()) @db.Char(36)
+  roomId      String          @db.Char(36)
+  senderId    String?         @db.Char(36)
+  messageType ChatMessageType @default(TEXT)
+  content     String          @db.Text
+  replyToId   String?         @db.Char(36)
+  deletedAt   DateTime?
+  deletedById String?         @db.Char(36)
+  createdAt   DateTime        @default(now())
+
+  room      Room           @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  sender    Account?       @relation(fields: [senderId], references: [id], onDelete: SetNull)
+  replyTo   ChatMessage?   @relation("MessageReply", fields: [replyToId], references: [id], onDelete: SetNull)
+  replies   ChatMessage[]  @relation("MessageReply")
+  reactions ChatReaction[]
+
+  @@index([roomId, createdAt])
+}
+
+model ChatReaction {
+  id        String   @id @default(uuid()) @db.Char(36)
+  messageId String   @db.Char(36)
+  accountId String   @db.Char(36)
+  emoji     String   @db.VarChar(16)
+  createdAt DateTime @default(now())
+
+  message ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  account Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, accountId, emoji])
+}
+
+model RoomChatMute {
+  id          String    @id @default(uuid()) @db.Char(36)
+  roomId      String    @db.Char(36)
+  mutedUserId String    @db.Char(36)
+  mutedById   String?   @db.Char(36)
+  expiresAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  room      Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  mutedUser Account  @relation("MutedUser", fields: [mutedUserId], references: [id], onDelete: Cascade)
+  mutedBy   Account? @relation("MutedBy", fields: [mutedById], references: [id], onDelete: SetNull)
+
+  @@unique([roomId, mutedUserId])
+}
+
+// ==========================================
+// MOD-08: SOCIAL GRAPH & USER INTERACTIONS
+// ==========================================
+
+model Friendship {
+  id        String   @id @default(uuid()) @db.Char(36)
+  userOneId String   @db.Char(36)
+  userTwoId String   @db.Char(36)
+  createdAt DateTime @default(now())
+
+  userOne Account @relation("FriendshipUserOne", fields: [userOneId], references: [id], onDelete: Cascade)
+  userTwo Account @relation("FriendshipUserTwo", fields: [userTwoId], references: [id], onDelete: Cascade)
+
+  @@unique([userOneId, userTwoId])
+  @@index([userTwoId])
+}
+
+model FriendRequest {
+  id          String              @id @default(uuid()) @db.Char(36)
+  senderId    String              @db.Char(36)
+  recipientId String              @db.Char(36)
+  status      FriendRequestStatus @default(PENDING)
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+
+  sender    Account @relation("FriendRequestSender", fields: [senderId], references: [id], onDelete: Cascade)
+  recipient Account @relation("FriendRequestRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+
+  @@unique([senderId, recipientId])
+  @@index([recipientId, status])
+}
+
+model UserBlock {
+  id        String   @id @default(uuid()) @db.Char(36)
+  blockerId String   @db.Char(36)
+  blockedId String   @db.Char(36)
+  createdAt DateTime @default(now())
+
+  blocker Account @relation("BlockBlocker", fields: [blockerId], references: [id], onDelete: Cascade)
+  blocked Account @relation("BlockBlocked", fields: [blockedId], references: [id], onDelete: Cascade)
+
+  @@unique([blockerId, blockedId])
+  @@index([blockedId])
+}
+
+model ActivityLog {
+  id           String       @id @default(uuid()) @db.Char(36)
+  accountId    String       @db.Char(36)
+  activityType ActivityType
+  summary      String       @db.VarChar(255)
+  targetId     String?      @db.Char(36)
+  createdAt    DateTime     @default(now())
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId, createdAt])
+}
+
+// ==========================================
+// MOD-09: NOTIFICATIONS
+// ==========================================
+
+model Notification {
+  id          String               @id @default(uuid()) @db.Char(36)
+  recipientId String               @db.Char(36)
+  actorId     String?              @db.Char(36)
+  category    NotificationCategory
+  title       String               @db.VarChar(120)
+  body        String               @db.VarChar(255)
+  actionUrl   String?              @db.VarChar(255)
+  isRead      Boolean              @default(false)
+  createdAt   DateTime             @default(now())
+
+  recipient Account  @relation("NotificationRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  actor     Account? @relation("NotificationActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([recipientId, isRead, createdAt])
+}
+
+model NotificationPreference {
+  id              String   @id @default(uuid()) @db.Char(36)
+  accountId       String   @unique @db.Char(36)
+  friendRequests  Boolean  @default(true)
+  roomInvites     Boolean  @default(true)
+  playlistCollabs Boolean  @default(true)
+  activityAlerts  Boolean  @default(true)
+  updatedAt       DateTime @updatedAt
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+}
+
+// ==========================================
+// MOD-10: TRUST, SAFETY, MODERATION & ADMIN
+// ==========================================
+
+model AbuseReport {
+  id           String           @id @default(uuid()) @db.Char(36)
+  reporterId   String?          @db.Char(36)
+  targetType   ReportTargetType
+  targetId     String           @db.VarChar(64)
+  reason       String           @db.VarChar(120)
+  details      String?          @db.Text
+  evidenceJson Json?
+  status       ReportStatus     @default(OPEN)
+  createdAt    DateTime         @default(now())
+  resolvedAt   DateTime?
+
+  reporter Account?           @relation("ReportReporter", fields: [reporterId], references: [id], onDelete: SetNull)
+  actions  ModerationAction[]
+
+  @@index([status, createdAt])
+  @@index([targetType, targetId])
+}
+
+model ModerationAction {
+  id           String               @id @default(uuid()) @db.Char(36)
+  reportId     String?              @db.Char(36)
+  moderatorId  String?              @db.Char(36)
+  targetUserId String?              @db.Char(36)
+  actionType   ModerationActionType
+  reason       String?              @db.VarChar(255)
+  expiresAt    DateTime?
+  createdAt    DateTime             @default(now())
+
+  report     AbuseReport? @relation(fields: [reportId], references: [id], onDelete: SetNull)
+  moderator  Account?     @relation("ModerationModerator", fields: [moderatorId], references: [id], onDelete: SetNull)
+  targetUser Account?     @relation("ModerationTarget", fields: [targetUserId], references: [id], onDelete: SetNull)
+
+  @@index([targetUserId, createdAt])
+}
+
+model AuditLogEntry {
+  id            String   @id @default(uuid()) @db.Char(36)
+  actorId       String?  @db.Char(36)
+  actionType    String   @db.VarChar(80)
+  targetType    String?  @db.VarChar(60)
+  targetId      String?  @db.VarChar(64)
+  metadata      Json?
+  correlationId String?  @db.VarChar(64)
+  createdAt     DateTime @default(now())
+
+  @@index([actionType, createdAt])
+  @@index([actorId, createdAt])
+}
+
+model PlatformConfig {
+  key         String   @id @db.VarChar(80)
+  valueJson   Json
+  updatedById String?  @db.Char(36)
+  updatedAt   DateTime @updatedAt
+}
