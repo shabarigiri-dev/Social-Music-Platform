@@ -44,7 +44,7 @@ services:
     runtime: static
     rootDir: frontend
     autoDeploy: false
-    buildCommand: npm ci --include=dev && API_CLEAN="${API_HOST#https://}"; VITE_API_BASE_URL="https://${API_CLEAN}/api/v1" VITE_SOCKET_URL="https://${API_CLEAN}" npm run build
+    buildCommand: npm ci --include=dev && API_CLEAN="${API_HOST#https://}"; API_CLEAN="${API_CLEAN%/}"; VITE_API_BASE_URL="https://${API_CLEAN}/api/v1" VITE_SOCKET_URL="https://${API_CLEAN}" npm run build
     staticPublishPath: dist
     envVars:
       - key: NODE_VERSION
@@ -53,7 +53,7 @@ services:
         fromService:
           type: web
           name: soundsync-rooms-api
-          property: host
+          envVarKey: RENDER_EXTERNAL_HOSTNAME
     headers:
       - path: /*
         name: X-Content-Type-Options
