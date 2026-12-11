@@ -21,11 +21,19 @@ jobs:
         run: npm ci
       - name: Validate Prisma Schema & Generate Client
         working-directory: backend
+        env:
+          DATABASE_URL: mysql://ci_user:ci_password@127.0.0.1:3306/ci_database
         run: |
           npx prisma validate
           npx prisma generate
       - name: TypeScript, ESLint, Unit Tests & Production Build
         working-directory: backend
+        env:
+          NODE_ENV: test
+          DATABASE_URL: mysql://ci_user:ci_password@127.0.0.1:3306/ci_database
+          JWT_ACCESS_SECRET: ci-only-dummy-access-secret-minimum-32-chars
+          JWT_REFRESH_SECRET: ci-only-dummy-refresh-secret-minimum-32-chars
+          OAUTH_ENCRYPTION_KEY: ci-only-dummy-oauth-key-minimum-32-characters
         run: |
           npm run typecheck
           npm run lint
