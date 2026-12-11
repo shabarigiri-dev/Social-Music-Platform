@@ -1,20 +1,20 @@
-# Render Free Web Service Blueprint ($0 Tier — No Auto-Deploy)
-# Review before importing in Render Dashboard. Supply secret values interactively in Render UI.
+# Render $0 Full-Stack Blueprint (Free Web Service API + Free Static Site SPA)
+# Review before importing in Render Dashboard. Supply DATABASE_URL interactively in Render UI.
 services:
   - type: web
-    name: soundsync-api
+    name: soundsync-rooms-api
     runtime: node
     plan: free
     rootDir: backend
     autoDeploy: false
-    buildCommand: npm ci && npx prisma generate && npm run build
+    buildCommand: npm ci --include=dev && npx prisma generate && npm run build
     startCommand: npx prisma migrate deploy && npm run start
     healthCheckPath: /api/v1/health/live
     envVars:
       - key: NODE_ENV
         value: production
       - key: CORS_ORIGIN
-        sync: false
+        value: https://soundsync-rooms.onrender.com
       - key: COOKIE_SAME_SITE
         value: none
       - key: DATABASE_URL
@@ -35,3 +35,37 @@ services:
         value: "900"
       - key: REFRESH_TOKEN_TTL_DAYS
         value: "14"
+
+  - type: web
+    name: soundsync-rooms
+    runtime: static
+    rootDir: frontend
+    autoDeploy: false
+    buildCommand: npm ci --include=dev && API_CLEAN="${API_HOST#https://}"; VITE_API_BASE_URL="https://${API_CLEAN}/api/v1" VITE_SOCKET_URL="https://${API_CLEAN}" npm run build
+    staticPublishPath: dist
+    envVars:
+      - key: API_HOST
+        fromService:
+          type: web
+          name: soundsync-rooms-api
+          property: host
+    headers:
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: X-Frame-Options
+        value: SAMEORIGIN
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin
+      - path: /*
+        name: Permissions-Policy
+        value: camera=(), microphone=(), geolocation=()
+      - path: /assets/*
+        name: Cache-Control
+        value: public, max-age=31536000, immutable
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
