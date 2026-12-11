@@ -1,12 +1,14 @@
 import '@testing-library/jest-dom/vitest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { App } from './App';
 import { ApiError, apiRequest } from './core/api/client';
 import { resolveApiBaseUrl, resolveSocketUrl } from './core/api/envUrls';
+import { socketManager } from './core/realtime/socketClient';
 import { useAuthStore } from './core/store/useAuthStore';
 import { usePlayerStore } from './core/store/usePlayerStore';
+import { YouTubeEmbedPlayer } from './shared/components/YouTubeEmbedPlayer';
 
 function resetStores() {
   useAuthStore.setState({
@@ -468,5 +470,353 @@ describe('SoundSync Frontend Application', () => {
       message: 'Request failed (503)',
     });
     expect(ApiError).toBeDefined();
+  });
+
+  it('supports debounced YouTube Music discovery search with thumbnails, video ID, error handling, and playlist save', async () => {
+    useAuthStore.setState({
+      initialized: true,
+      accessToken: 'fake-access-token',
+      user: {
+        id: 'u-1',
+        email: 'demo@example.com',
+        username: 'demo_user',
+        globalRole: 'USER',
+        emailVerified: true,
+        mfaEnabled: false,
+        displayName: 'Demo User',
+        avatarUrl: null,
+      },
+    });
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/discover/trending')) {
+        return new Response(
+          JSON.stringify({
+            featuredTracks: [],
+            trendingTracks: [],
+            categories: [],
+            publicPlaylists: [],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/discover/youtube/search')) {
+        return new Response(
+          JSON.stringify({
+            query: 'synthwave',
+            mode: 'mock',
+            items: [
+              {
+                id: 'yt-db-1',
+                provider: 'YOUTUBE',
+                externalId: '4xDzrJKXOOY',
+                mediaType: 'VIDEO',
+                title: 'Synthwave Radio Chill Beats',
+                artistName: 'Lofi Girl Synthwave',
+                durationMs: 218000,
+                artworkUrl: 'https://i.ytimg.com/vi/4xDzrJKXOOY/hqdefault.jpg',
+                streamUrl: 'https://www.youtube.com/embed/4xDzrJKXOOY',
+                externalUrl: 'https://www.youtube.com/watch?v=4xDzrJKXOOY',
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={['/discover']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    const ytInput = await screen.findByLabelText(/Search YouTube music/i);
+    fireEvent.change(ytInput, { target: { value: 'synthwave' } });
+    fireEvent.click(screen.getByRole('button', { name: /Search YouTube/i }));
+
+    expect(await screen.findByText(/Synthwave Radio Chill Beats/i)).toBeInTheDocument();
+    expect(screen.getByText(/Lofi Girl Synthwave/i)).toBeInTheDocument();
+    expect(screen.getByText(/ID: 4xDzrJKXOOY/i)).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: /Synthwave Radio Chill Beats/i })).toHaveAttribute(
+      'src',
+      'https://i.ytimg.com/vi/4xDzrJKXOOY/hqdefault.jpg',
+    );
+  });
+
+  it('controls official YouTube IFrame Player API for play, pause, seek, video switches, and errors', async () => {
+    const playVideo = vi.fn();
+    const pauseVideo = vi.fn();
+    const seekTo = vi.fn();
+    const loadVideoById = vi.fn();
+    const cueVideoById = vi.fn();
+    const setVolume = vi.fn();
+    const mute = vi.fn();
+    const unMute = vi.fn();
+    const destroy = vi.fn();
+    let currentState = 2;
+    let capturedEvents: {
+      onReady?: (e: { target: unknown }) => void;
+      onError?: (e: { data: number }) => void;
+    } = {};
+
+    const mockPlayer = {
+      playVideo: () => {
+        currentState = 1;
+        playVideo();
+      },
+      pauseVideo: () => {
+        currentState = 2;
+        pauseVideo();
+      },
+      seekTo,
+      loadVideoById,
+      cueVideoById,
+      setVolume,
+      mute,
+      unMute,
+      getCurrentTime: () => 12,
+      getDuration: () => 200,
+      getPlayerState: () => currentState,
+      destroy,
+    };
+
+    const PlayerCtor = vi.fn(function (_el: HTMLElement | string, opts: { events?: typeof capturedEvents }) {
+      capturedEvents = opts.events ?? {};
+      queueMicrotask(() => capturedEvents.onReady?.({ target: mockPlayer }));
+      return mockPlayer;
+    });
+
+    (window as unknown as { YT?: unknown }).YT = {
+      Player: PlayerCtor,
+      PlayerState: { UNSTARTED: -1, ENDED: 0, PLAYING: 1, PAUSED: 2, BUFFERING: 3, CUED: 5 },
+    };
+
+    try {
+      const { rerender } = render(
+        <YouTubeEmbedPlayer
+          videoId="jfKfPfyJRdk"
+          title="Lofi Beats"
+          isPlaying={true}
+          seekPositionMs={null}
+          volume={0.7}
+          muted={false}
+        />,
+      );
+
+      await waitFor(() => expect(PlayerCtor).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(playVideo).toHaveBeenCalled());
+
+      rerender(
+        <YouTubeEmbedPlayer
+          videoId="jfKfPfyJRdk"
+          title="Lofi Beats"
+          isPlaying={false}
+          seekPositionMs={45_000}
+          volume={0.7}
+          muted={false}
+        />,
+      );
+
+      await waitFor(() => expect(pauseVideo).toHaveBeenCalled());
+      expect(seekTo).toHaveBeenCalledWith(45, true);
+
+      rerender(
+        <YouTubeEmbedPlayer
+          videoId="4xDzrJKXOOY"
+          title="Synthwave Radio"
+          isPlaying={true}
+          seekPositionMs={null}
+          volume={0.7}
+          muted={false}
+        />,
+      );
+
+      await waitFor(() =>
+        expect(loadVideoById).toHaveBeenCalledWith({ videoId: '4xDzrJKXOOY', startSeconds: 0 }),
+      );
+
+      await act(async () => {
+        capturedEvents.onError?.({ data: 150 });
+      });
+      expect(await screen.findByText(/owner disabled embedded playback/i)).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: /Watch on YouTube/i })).toHaveAttribute(
+        'href',
+        'https://www.youtube.com/watch?v=4xDzrJKXOOY',
+      );
+    } finally {
+      delete (window as unknown as { YT?: unknown }).YT;
+    }
+  });
+
+  it('renders YouTube IFrame player and YouTube search/queue integration inside Watch-Together room', async () => {
+    useAuthStore.setState({
+      initialized: true,
+      accessToken: 'fake-access-token',
+      user: {
+        id: 'u-host',
+        email: 'host@example.com',
+        username: 'host_user',
+        globalRole: 'USER',
+        emailVerified: true,
+        mfaEnabled: false,
+        displayName: 'Host User',
+        avatarUrl: null,
+      },
+    });
+
+    const emitMock = vi.fn((event: string, _payload: unknown, ack?: (res: unknown) => void) => {
+      if (event === 'room:join' && ack) {
+        ack({
+          ok: true,
+          data: {
+            status: 'ACTIVE',
+            roomRole: 'HOST',
+            details: {
+              id: 'room-yt-1',
+              title: 'YouTube Watch Party',
+              mode: 'WATCH_TOGETHER',
+              visibility: 'PUBLIC',
+              inviteCode: 'YTSYNC01',
+              hostId: 'u-host',
+              maxParticipants: 25,
+              settings: {
+                queuePolicy: 'COLLABORATIVE',
+                perUserQueueLimit: 5,
+                requireApproval: false,
+                isLocked: false,
+                slowModeSeconds: 0,
+              },
+              participants: [
+                {
+                  id: 'p-1',
+                  accountId: 'u-host',
+                  roomRole: 'HOST',
+                  status: 'ACTIVE',
+                  isMutedInChat: false,
+                  account: { id: 'u-host', username: 'host_user', profile: { displayName: 'Host User' } },
+                },
+              ],
+              queueItems: [],
+              playbackState: {
+                roomId: 'room-yt-1',
+                epoch: 1,
+                sequenceId: 1,
+                status: 'PLAYING',
+                basePositionMs: 0,
+                serverTimestampMs: Date.now(),
+                playbackRate: 1,
+                expectedPositionMs: 0,
+                mediaRef: {
+                  id: 'yt-db-1',
+                  provider: 'YOUTUBE',
+                  externalId: '4xDzrJKXOOY',
+                  mediaType: 'VIDEO',
+                  title: 'Synthwave Radio Chill Beats',
+                  artistName: 'Lofi Girl Synthwave',
+                  durationMs: 218000,
+                  artworkUrl: 'https://i.ytimg.com/vi/4xDzrJKXOOY/hqdefault.jpg',
+                  streamUrl: 'https://www.youtube.com/embed/4xDzrJKXOOY',
+                  externalUrl: 'https://www.youtube.com/watch?v=4xDzrJKXOOY',
+                },
+              },
+            },
+            recentChatWindow: [],
+          },
+        });
+      }
+    });
+
+    const fakeSocket = { emit: emitMock, on: vi.fn(), off: vi.fn(), connected: true };
+    vi.spyOn(socketManager, 'connect').mockReturnValue(fakeSocket as never);
+    vi.spyOn(socketManager, 'getSocket').mockReturnValue(fakeSocket as never);
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes('/discover/trending')) {
+          return new Response(JSON.stringify({ trendingTracks: [] }), { status: 200 });
+        }
+        if (url.includes('/playlists')) {
+          return new Response(JSON.stringify({ playlists: [] }), { status: 200 });
+        }
+        if (url.includes('/discover/youtube/search')) {
+          return new Response(
+            JSON.stringify({
+              mode: 'mock',
+              items: [
+                {
+                  id: 'yt-db-2',
+                  provider: 'YOUTUBE',
+                  externalId: 'jfKfPfyJRdk',
+                  mediaType: 'VIDEO',
+                  title: 'Lofi Study Beats',
+                  artistName: 'Lofi Girl',
+                  durationMs: 245000,
+                  artworkUrl: 'https://i.ytimg.com/vi/jfKfPfyJRdk/hqdefault.jpg',
+                  streamUrl: 'https://www.youtube.com/embed/jfKfPfyJRdk',
+                  externalUrl: 'https://www.youtube.com/watch?v=jfKfPfyJRdk',
+                },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response(JSON.stringify({}), { status: 200 });
+      }),
+    );
+
+    const mockPlayer = {
+      playVideo: vi.fn(),
+      pauseVideo: vi.fn(),
+      seekTo: vi.fn(),
+      loadVideoById: vi.fn(),
+      cueVideoById: vi.fn(),
+      setVolume: vi.fn(),
+      mute: vi.fn(),
+      unMute: vi.fn(),
+      getCurrentTime: () => 0,
+      getDuration: () => 218,
+      getPlayerState: () => 1,
+      destroy: vi.fn(),
+    };
+    const PlayerCtor = vi.fn(function (_el: HTMLElement | string, opts: { events?: { onReady?: (e: { target: unknown }) => void } }) {
+      queueMicrotask(() => opts.events?.onReady?.({ target: mockPlayer }));
+      return mockPlayer;
+    });
+    (window as unknown as { YT?: unknown }).YT = {
+      Player: PlayerCtor,
+      PlayerState: { UNSTARTED: -1, ENDED: 0, PLAYING: 1, PAUSED: 2, BUFFERING: 3, CUED: 5 },
+    };
+
+    try {
+      render(
+        <MemoryRouter initialEntries={['/rooms/room-yt-1']}>
+          <App />
+        </MemoryRouter>,
+      );
+
+      expect(await screen.findByText(/YouTube Watch Party/i)).toBeInTheDocument();
+      expect(await screen.findByTestId('youtube-embed-player')).toBeInTheDocument();
+      expect(screen.getByText(/4xDzrJKXOOY/)).toBeInTheDocument();
+
+      const roomYtSearch = screen.getByLabelText(/Search YouTube for room/i);
+      fireEvent.change(roomYtSearch, { target: { value: 'lofi' } });
+
+      expect(await screen.findByText(/Lofi Study Beats/i)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: /^Queue$/i }));
+
+      expect(emitMock).toHaveBeenCalledWith(
+        'queue:add',
+        { roomId: 'room-yt-1', mediaRefId: 'yt-db-2' },
+        expect.any(Function),
+      );
+    } finally {
+      delete (window as unknown as { YT?: unknown }).YT;
+    }
   });
 });

@@ -1,8 +1,15 @@
 import { Router, type NextFunction, type Response } from 'express';
+import { z } from 'zod';
 import { DiscoveryService } from './discovery.service';
 import { requireAuth, type AuthenticatedRequest } from '../../common/middleware/auth';
 import { searchRateLimiter } from '../../common/middleware/rateLimiter';
+import { validateQuery } from '../../common/middleware/validate';
 import type { IEphemeralStore } from '../../common/storage/ephemeralStore';
+
+const youtubeSearchQuerySchema = z.object({
+  q: z.string().trim().min(1, 'Search query is required').max(120, 'Search query is too long'),
+  limit: z.coerce.number().int().min(1).max(20).optional().default(10),
+});
 
 export function createDiscoveryRouter(ephemeralStore: IEphemeralStore): Router {
   const service = new DiscoveryService(ephemeralStore);
@@ -39,6 +46,21 @@ export function createDiscoveryRouter(ephemeralStore: IEphemeralStore): Router {
       next(err);
     }
   });
+
+  router.get(
+    '/youtube/search',
+    requireAuth,
+    searchRateLimiter,
+    validateQuery(youtubeSearchQuerySchema),
+    async (_req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+      try {
+        const { q, limit } = res.locals.validatedQuery as z.infer<typeof youtubeSearchQuerySchema>;
+        res.status(200).json(await service.searchYouTube(q, limit));
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
 
   router.get('/tracks/:id', requireAuth, async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {

@@ -199,6 +199,35 @@ describe('Real-Time Socket.IO Room Sync & Chat Security', () => {
     expect(sendChatAck.ok).toBe(true);
     const msg = await chatReceived;
     expect(msg.content).toBe('Hello synchronized listeners!');
+
+    // Synchronized YouTube playback in room via official embed provider
+    const ytSearchRes = await request(bundle.app)
+      .get('/api/v1/discover/youtube/search?q=synthwave&limit=2')
+      .set('Authorization', `Bearer ${hostToken}`);
+    expect(ytSearchRes.status).toBe(200);
+    const ytId = ytSearchRes.body.items[0].id as string;
+
+    const ytQueueAck = await new Promise<{ ok: boolean }>((resolve) => {
+      hostSocket!.emit('queue:add', { roomId, mediaRefId: ytId }, resolve);
+    });
+    expect(ytQueueAck.ok).toBe(true);
+
+    const ytSyncPromise = new Promise<{ status: string; mediaRef?: { id: string; provider: string } }>((resolve) => {
+      guestSocket!.once('sync:state', resolve);
+    });
+    const ytLoadAck = await new Promise<{ ok: boolean }>((resolve) => {
+      hostSocket!.emit('sync:command', { roomId, action: 'LOAD_ITEM', mediaRefId: ytId }, resolve);
+    });
+    expect(ytLoadAck.ok).toBe(true);
+    const ytState = await ytSyncPromise;
+    expect(ytState.status).toBe('PLAYING');
+    expect(ytState.mediaRef?.provider).toBe('YOUTUBE');
+
+    const ytSeekAck = await new Promise<{ ok: boolean; data?: { basePositionMs: number } }>((resolve) => {
+      hostSocket!.emit('sync:command', { roomId, action: 'SEEK', positionMs: 42_000 }, resolve);
+    });
+    expect(ytSeekAck.ok).toBe(true);
+    expect(ytSeekAck.data?.basePositionMs).toBe(42_000);
   });
 
   it('normalizes CORS_ORIGIN whitespace and trailing slashes for Socket.IO handshakes while enforcing exact matching', async () => {

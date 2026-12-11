@@ -35,6 +35,7 @@ import { useAuthStore } from '../../core/store/useAuthStore';
 import { type MediaTrack, usePlayerStore } from '../../core/store/usePlayerStore';
 import { socketManager } from '../../core/realtime/socketClient';
 import { EmptyState, ErrorBanner, LoadingSkeleton } from '../../shared/components/UIPrimitives';
+import { YouTubeEmbedPlayer } from '../../shared/components/YouTubeEmbedPlayer';
 
 interface RoomParticipant {
   id: string;
@@ -462,6 +463,12 @@ export function ListeningRoomPage() {
   const [selectedPlaylistId, setSelectedPlaylistId] = useState('');
   const [externalUrlInput, setExternalUrlInput] = useState('');
   const [validatedExternal, setValidatedExternal] = useState<MediaTrack | null>(null);
+  const [ytSearchQuery, setYtSearchQuery] = useState('');
+  const [ytSearchResults, setYtSearchResults] = useState<MediaTrack[]>([]);
+  const [ytSearchLoading, setYtSearchLoading] = useState(false);
+  const [ytSearchError, setYtSearchError] = useState<string | null>(null);
+  const [ytMode, setYtMode] = useState<'live' | 'mock' | null>(null);
+  const [roomExpectedPosMs, setRoomExpectedPosMs] = useState(0);
   const [showSettingsPanel, setShowSettingsPanel] = useState(false);
 
   const [passcodePrompt, setPasscodePrompt] = useState(searchParams.get('passcode') ?? '');
@@ -483,6 +490,11 @@ export function ListeningRoomPage() {
 
       if (track.mediaType === 'VIDEO') {
         player.setRoomSync(roomId, 'SYNCED');
+        if (track.provider === 'YOUTUBE') {
+          setRoomExpectedPosMs(expectedMs);
+          player.setProgress(expectedMs, track.durationMs);
+          return;
+        }
         const el = videoRef.current;
         if (el) {
           if (Math.abs(el.currentTime * 1000 - expectedMs) > 1500) {
@@ -570,13 +582,41 @@ export function ListeningRoomPage() {
       .catch(() => undefined);
   }, []);
 
+  useEffect(() => {
+    const clean = ytSearchQuery.trim();
+    if (!clean) {
+      void Promise.resolve().then(() => {
+        setYtSearchResults([]);
+        setYtSearchError(null);
+        setYtMode(null);
+      });
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setYtSearchLoading(true);
+      setYtSearchError(null);
+      void apiRequest<{ mode: 'live' | 'mock'; items: MediaTrack[] }>(
+        `/discover/youtube/search?q=${encodeURIComponent(clean)}&limit=6`,
+      )
+        .then((res) => {
+          setYtSearchResults(res.items);
+          setYtMode(res.mode);
+        })
+        .catch((err) => {
+          setYtSearchError(err instanceof ApiError ? err.message : 'YouTube search failed.');
+        })
+        .finally(() => setYtSearchLoading(false));
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [ytSearchQuery]);
+
   // Periodic room playback drift correction loop (FR-ROOM-006)
   useEffect(() => {
     if (joinStatus !== 'ACTIVE' || !playback || playback.status !== 'PLAYING' || !playback.mediaRef) {
       return;
     }
     const track = playback.mediaRef;
-    if (track.provider === 'YOUTUBE' || track.provider === 'VIMEO') {
+    if (track.provider === 'VIMEO') {
       return;
     }
     const timer = setInterval(() => {
@@ -584,6 +624,10 @@ export function ListeningRoomPage() {
         playback.basePositionMs +
         Math.max(0, socketManager.getEstimatedServerNow() - playback.serverTimestampMs) *
           (playback.playbackRate || 1);
+      if (track.provider === 'YOUTUBE') {
+        setRoomExpectedPosMs(expectedMs);
+        return;
+      }
       if (track.mediaType === 'VIDEO') {
         const el = videoRef.current;
         if (el && Math.abs(el.currentTime * 1000 - expectedMs) > 1500) {
@@ -997,7 +1041,30 @@ export function ListeningRoomPage() {
           ) : (
             <div className="space-y-4">
               {activeMedia.mediaType === 'VIDEO' && activeMedia.streamUrl && (
-                activeMedia.provider === 'YOUTUBE' || activeMedia.provider === 'VIMEO' ? (
+                activeMedia.provider === 'YOUTUBE' ? (
+                  <YouTubeEmbedPlayer
+                    videoId={activeMedia.externalId}
+                    title={activeMedia.title}
+                    externalUrl={activeMedia.externalUrl}
+                    isPlaying={playback?.status === 'PLAYING'}
+                    expectedPositionMs={roomExpectedPosMs}
+                    volume={player.volume}
+                    muted={player.muted}
+                    onProgress={(posMs, durMs) => player.setProgress(posMs, durMs || activeMedia.durationMs)}
+                    onPlaybackChange={(playing, posMs) => {
+                      if (isHostOrCohost) {
+                        sendSyncCommand(playing ? 'PLAY' : 'PAUSE', { positionMs: posMs });
+                      }
+                    }}
+                    onAutoplayBlocked={() => player.setAutoplayBlocked(true)}
+                    onError={(msg) => pushToast('error', msg)}
+                    onEnded={() => {
+                      if (isHostOrCohost) {
+                        sendSyncCommand('NEXT');
+                      }
+                    }}
+                  />
+                ) : activeMedia.provider === 'VIMEO' ? (
                   <div className="space-y-2">
                     <div className="overflow-hidden rounded-2xl bg-black">
                       <iframe
@@ -1049,6 +1116,17 @@ export function ListeningRoomPage() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
+                  {isHostOrCohost && activeMedia.durationMs > 0 && (
+                    <input
+                      type="range"
+                      aria-label="Sync seek position"
+                      min={0}
+                      max={activeMedia.durationMs}
+                      value={Math.min(player.positionMs, activeMedia.durationMs)}
+                      onChange={(e) => sendSyncCommand('SEEK', { positionMs: Number(e.target.value) })}
+                      className="w-28 accent-indigo-500"
+                    />
+                  )}
                   <button
                     type="button"
                     onClick={() => syncAudioStoreWithRoom(playback!)}
@@ -1128,6 +1206,75 @@ export function ListeningRoomPage() {
               ))}
             </div>
           )}
+
+          {/* YouTube Music Search & Room Queue Picker */}
+          <div className="border-t border-slate-800 pt-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-rose-300">
+                <Video className="h-3.5 w-3.5" /> Search YouTube Music for Room
+              </h3>
+              {ytMode && (
+                <span className="text-[10px] font-semibold uppercase text-slate-400">
+                  {ytMode === 'live' ? 'Live YouTube API' : 'Mock Mode'}
+                </span>
+              )}
+            </div>
+            <input
+              type="search"
+              aria-label="Search YouTube for room"
+              value={ytSearchQuery}
+              onChange={(e) => setYtSearchQuery(e.target.value)}
+              placeholder="Search YouTube song or artist to queue..."
+              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-rose-500 focus:outline-none"
+            />
+            {ytSearchError && <ErrorBanner message={ytSearchError} />}
+            {ytSearchLoading ? (
+              <LoadingSkeleton rows={2} />
+            ) : ytSearchResults.length > 0 ? (
+              <div className="grid gap-2 sm:grid-cols-2">
+                {ytSearchResults.map((track) => (
+                  <div
+                    key={track.id}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/60 p-2 text-xs"
+                  >
+                    <div className="flex min-w-0 items-center gap-2">
+                      {track.artworkUrl && (
+                        <img
+                          src={track.artworkUrl}
+                          alt={track.title}
+                          className="h-10 w-14 shrink-0 rounded object-cover"
+                        />
+                      )}
+                      <div className="min-w-0">
+                        <p className="truncate font-medium text-white">{track.title}</p>
+                        <p className="truncate text-[11px] text-slate-400">
+                          {track.artistName} • {formatMs(track.durationMs)} • {track.externalId}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => addQueueTrack(track.id)}
+                        className="inline-flex items-center gap-1 rounded-lg bg-indigo-500 px-2 py-1 font-semibold text-white hover:bg-indigo-400"
+                      >
+                        <ListPlus className="h-3 w-3" /> Queue
+                      </button>
+                      {isHostOrCohost && (
+                        <button
+                          type="button"
+                          onClick={() => sendSyncCommand('LOAD_ITEM', { mediaRefId: track.id })}
+                          className="rounded-lg bg-rose-600 px-2 py-1 font-semibold text-white hover:bg-rose-500"
+                        >
+                          Play
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+          </div>
 
           {/* Quick Catalog Picker */}
           <div className="border-t border-slate-800 pt-4">
@@ -1214,18 +1361,29 @@ export function ListeningRoomPage() {
               <div className="mt-3 space-y-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span>
-                    <strong>{validatedExternal.provider}:</strong> {validatedExternal.licenseInfo ?? 'Policy restricted from auto-sync'}
+                    <strong>{validatedExternal.provider}:</strong> {validatedExternal.licenseInfo ?? 'Official embed player'}
                   </span>
-                  {validatedExternal.externalUrl && (
-                    <a
-                      href={validatedExternal.externalUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 font-semibold underline"
-                    >
-                      Open Source <ExternalLink className="h-3 w-3" />
-                    </a>
-                  )}
+                  <div className="flex items-center gap-2">
+                    {validatedExternal.provider === 'YOUTUBE' && (
+                      <button
+                        type="button"
+                        onClick={() => addQueueTrack(validatedExternal.id)}
+                        className="rounded-lg bg-indigo-500 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-indigo-400"
+                      >
+                        Add to Room Queue
+                      </button>
+                    )}
+                    {validatedExternal.externalUrl && (
+                      <a
+                        href={validatedExternal.externalUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 font-semibold underline"
+                      >
+                        Open Source <ExternalLink className="h-3 w-3" />
+                      </a>
+                    )}
+                  </div>
                 </div>
                 {validatedExternal.streamUrl && (
                   <div className="overflow-hidden rounded-xl bg-black">

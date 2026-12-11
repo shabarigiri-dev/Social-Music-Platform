@@ -1,6 +1,8 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  ChevronDown,
+  ChevronUp,
   ExternalLink,
   Maximize2,
   Pause,
@@ -15,6 +17,7 @@ import {
 } from 'lucide-react';
 import { usePlayerStore } from '../../core/store/usePlayerStore';
 import { apiRequest } from '../../core/api/client';
+import { YouTubeEmbedPlayer } from './YouTubeEmbedPlayer';
 
 function formatMs(ms: number): string {
   const totalSec = Math.max(0, Math.floor(ms / 1000));
@@ -26,6 +29,7 @@ function formatMs(ms: number): string {
 export function MediaPlayerHost() {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const lastRecordedId = useRef<string | null>(null);
+  const [ytMinimized, setYtMinimized] = useState(false);
   const {
     currentTrack,
     isPlaying,
@@ -67,7 +71,11 @@ export function MediaPlayerHost() {
   // Sync HTML5 audio element across solo playback and active room audio sync
   useEffect(() => {
     const audio = audioRef.current;
-    if (!audio || !currentTrack || currentTrack.mediaType !== 'TRACK') return;
+    if (!audio || !currentTrack) return;
+    if (currentTrack.mediaType !== 'TRACK') {
+      audio.pause();
+      return;
+    }
     if (!currentTrack.streamUrl) {
       setError(`No direct stream URL available for ${currentTrack.provider}; open on provider link.`);
       return;
@@ -98,11 +106,17 @@ export function MediaPlayerHost() {
   }, [currentTrack, isPlaying, volume, muted, activeRoomId, setAutoplayBlocked, setError, setIsPlaying]);
 
   useEffect(() => {
+    if (seekRequestMs === null || !currentTrack) return;
+    if (currentTrack.provider === 'YOUTUBE') {
+      const timer = window.setTimeout(() => requestSeek(null), 50);
+      return () => window.clearTimeout(timer);
+    }
     const audio = audioRef.current;
-    if (!audio || seekRequestMs === null) return;
+    if (!audio) return;
     audio.currentTime = seekRequestMs / 1000;
     requestSeek(null);
-  }, [seekRequestMs, requestSeek]);
+    return undefined;
+  }, [seekRequestMs, requestSeek, currentTrack]);
 
   if (!currentTrack) {
     return <audio ref={audioRef} className="hidden" />;
@@ -125,6 +139,45 @@ export function MediaPlayerHost() {
           setIsPlaying(false);
         }}
       />
+
+      {!activeRoomId && currentTrack.provider === 'YOUTUBE' && (
+        <aside
+          aria-label="YouTube mini player"
+          className="fixed bottom-20 right-4 z-40 w-80 overflow-hidden rounded-2xl border border-slate-700 bg-slate-950/95 p-3 shadow-2xl backdrop-blur-lg sm:w-96"
+        >
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <span className="truncate text-xs font-semibold text-white">{currentTrack.title}</span>
+            <button
+              type="button"
+              aria-label={ytMinimized ? 'Expand YouTube player' : 'Minimize YouTube player'}
+              onClick={() => setYtMinimized((v) => !v)}
+              className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+            >
+              {ytMinimized ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+            </button>
+          </div>
+          <div className={ytMinimized ? 'hidden' : 'block'}>
+            <YouTubeEmbedPlayer
+              videoId={currentTrack.externalId}
+              title={currentTrack.title}
+              externalUrl={currentTrack.externalUrl}
+              isPlaying={isPlaying}
+              seekPositionMs={seekRequestMs}
+              volume={volume}
+              muted={muted}
+              compact
+              onProgress={(posMs, durMs) => setProgress(posMs, durMs || currentTrack.durationMs)}
+              onPlaybackChange={(playing) => setIsPlaying(playing)}
+              onAutoplayBlocked={() => setAutoplayBlocked(true)}
+              onError={(msg) => {
+                setError(msg);
+                setIsPlaying(false);
+              }}
+              onEnded={() => nextTrack()}
+            />
+          </div>
+        </aside>
+      )}
 
       <footer
         aria-label="Persistent media player"

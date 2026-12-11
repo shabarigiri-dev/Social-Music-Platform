@@ -35,7 +35,7 @@ export interface AuthoritativePlaybackState {
   playbackRate: number;
 }
 
-const SYNC_PERMITTED_PROVIDERS = new Set(['SAMPLE_CC', 'JAMENDO']);
+const SYNC_PERMITTED_PROVIDERS = new Set(['SAMPLE_CC', 'JAMENDO', 'YOUTUBE']);
 
 export class RoomsService {
   constructor(

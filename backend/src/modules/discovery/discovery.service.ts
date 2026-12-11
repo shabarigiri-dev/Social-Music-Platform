@@ -1,7 +1,11 @@
 import { databaseBoundary } from '../../common/storage/prismaClient';
 import { NotFoundError } from '../../common/errors/AppError';
 import type { IEphemeralStore } from '../../common/storage/ephemeralStore';
-import { searchJamendoCatalog } from '../../integrations/media/mediaProviderAdapter';
+import {
+  searchJamendoCatalog,
+  searchYouTubeCatalog,
+  type NormalizedMediaItem,
+} from '../../integrations/media/mediaProviderAdapter';
 
 export class DiscoveryService {
   constructor(private readonly ephemeralStore: IEphemeralStore) {}
@@ -79,6 +83,54 @@ export class DiscoveryService {
     return { tracks: fallback, seededFromGenres: genres };
   }
 
+  private async upsertMediaItems(items: NormalizedMediaItem[]) {
+    const prisma = databaseBoundary.getClient();
+    const persisted = [];
+    for (const item of items) {
+      const row = await prisma.mediaReference.upsert({
+        where: { provider_externalId: { provider: item.provider, externalId: item.externalId } },
+        update: {
+          title: item.title,
+          artistName: item.artistName,
+          durationMs: item.durationMs,
+          streamUrl: item.streamUrl,
+          artworkUrl: item.artworkUrl,
+          externalUrl: item.externalUrl,
+          licenseInfo: item.licenseInfo,
+          isEmbeddable: item.isEmbeddable,
+        },
+        create: {
+          provider: item.provider,
+          externalId: item.externalId,
+          mediaType: item.mediaType,
+          title: item.title,
+          artistName: item.artistName,
+          artistExternalId: item.artistExternalId,
+          albumTitle: item.albumTitle,
+          category: item.category,
+          durationMs: item.durationMs,
+          artworkUrl: item.artworkUrl,
+          streamUrl: item.streamUrl,
+          externalUrl: item.externalUrl,
+          licenseInfo: item.licenseInfo,
+          isEmbeddable: item.isEmbeddable,
+        },
+      });
+      persisted.push(row);
+    }
+    return persisted;
+  }
+
+  public async searchYouTube(query: string, limit = 10) {
+    const { items, mode } = await searchYouTubeCatalog(query, this.ephemeralStore, limit);
+    const persisted = await this.upsertMediaItems(items);
+    return {
+      query: query.trim(),
+      mode,
+      items: persisted,
+    };
+  }
+
   public async search(
     accountId: string,
     params: { q: string; type?: 'ALL' | 'TRACK' | 'VIDEO' | 'ARTIST' | 'PLAYLIST'; category?: string; provider?: string },
@@ -100,30 +152,19 @@ export class DiscoveryService {
     if (q.length >= 2 && (!params.provider || params.provider === 'JAMENDO')) {
       try {
         const jamendoItems = await searchJamendoCatalog(q, this.ephemeralStore, 8);
-        for (const item of jamendoItems) {
-          await prisma.mediaReference.upsert({
-            where: { provider_externalId: { provider: item.provider, externalId: item.externalId } },
-            update: { title: item.title, streamUrl: item.streamUrl, artworkUrl: item.artworkUrl },
-            create: {
-              provider: item.provider,
-              externalId: item.externalId,
-              mediaType: item.mediaType,
-              title: item.title,
-              artistName: item.artistName,
-              artistExternalId: item.artistExternalId,
-              albumTitle: item.albumTitle,
-              category: item.category,
-              durationMs: item.durationMs,
-              artworkUrl: item.artworkUrl,
-              streamUrl: item.streamUrl,
-              externalUrl: item.externalUrl,
-              licenseInfo: item.licenseInfo,
-              isEmbeddable: item.isEmbeddable,
-            },
-          });
-        }
+        await this.upsertMediaItems(jamendoItems);
       } catch {
         // Graceful degradation if external provider is unavailable (NFR-AVAIL-002)
+      }
+    }
+
+    // Augment YouTube Music catalog when explicitly filtering YOUTUBE or performing video/all search
+    if (q.length >= 2 && (params.provider === 'YOUTUBE' || (!params.provider && (params.type === 'ALL' || params.type === 'VIDEO')))) {
+      try {
+        const ytResult = await searchYouTubeCatalog(q, this.ephemeralStore, 8);
+        await this.upsertMediaItems(ytResult.items);
+      } catch {
+        // Graceful degradation if YouTube API quota/network is unavailable
       }
     }
 

@@ -48,6 +48,7 @@ export const openApiSpec = {
     '/discover/trending': { get: { tags: ['MOD-03 Discovery'], security: [{ bearerAuth: [] }], summary: 'Featured tracks, trending catalog, categories, public playlists, public rooms', responses: { '200': { description: 'Discovery feed' } } } },
     '/discover/recommendations': { get: { tags: ['MOD-03 Discovery'], security: [{ bearerAuth: [] }], summary: 'Personalized track recommendations', responses: { '200': { description: 'Recommendations' } } } },
     '/discover/search': { get: { tags: ['MOD-03 Discovery'], security: [{ bearerAuth: [] }], summary: 'Search tracks, artists, videos, and public playlists', responses: { '200': { description: 'Search results' } } } },
+    '/discover/youtube/search': { get: { tags: ['MOD-03 Discovery'], security: [{ bearerAuth: [] }], summary: 'Search YouTube Music catalog via backend YouTube Data API v3', responses: { '200': { description: 'YouTube music results' }, '429': { description: 'Quota or search rate limit' } } } },
     '/discover/tracks/{id}': { get: { tags: ['MOD-03 Discovery'], security: [{ bearerAuth: [] }], summary: 'Track details', responses: { '200': { description: 'Track' } } } },
     '/discover/artists/{externalId}': { get: { tags: ['MOD-03 Discovery'], security: [{ bearerAuth: [] }], summary: 'Artist details and catalog', responses: { '200': { description: 'Artist' } } } },
     '/discover/rooms/public': { get: { tags: ['MOD-03 Discovery'], security: [{ bearerAuth: [] }], summary: 'Active public room directory', responses: { '200': { description: 'Rooms' } } } },

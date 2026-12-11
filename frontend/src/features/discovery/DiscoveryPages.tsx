@@ -197,8 +197,10 @@ function TrackCard({
       </div>
 
       <div className="mt-3 flex items-center justify-between border-t border-slate-800/80 pt-2.5 text-xs text-slate-400">
-        <span>
-          {track.category ?? track.mediaType} • {formatMs(track.durationMs)}
+        <span className="truncate">
+          {track.provider === 'YOUTUBE'
+            ? `ID: ${track.externalId} • ${formatMs(track.durationMs)}`
+            : `${track.category ?? track.mediaType} • ${formatMs(track.durationMs)}`}
         </span>
         <div className="flex items-center gap-1">
           <button
@@ -451,6 +453,11 @@ export function DiscoverPage() {
   const [categories, setCategories] = useState<string[]>([]);
   const [publicPlaylists, setPublicPlaylists] = useState<PublicPlaylistSummary[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
+  const [ytQuery, setYtQuery] = useState('');
+  const [ytResults, setYtResults] = useState<MediaTrack[]>([]);
+  const [ytMode, setYtMode] = useState<'live' | 'mock' | null>(null);
+  const [ytLoading, setYtLoading] = useState(false);
+  const [ytError, setYtError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -479,6 +486,45 @@ export function DiscoverPage() {
   useEffect(() => {
     void Promise.resolve().then(() => load());
   }, [load]);
+
+  const searchYouTubeMusic = useCallback(async (qValue: string) => {
+    const clean = qValue.trim();
+    if (!clean) {
+      setYtResults([]);
+      setYtMode(null);
+      setYtError(null);
+      return;
+    }
+    setYtLoading(true);
+    setYtError(null);
+    try {
+      const res = await apiRequest<{ mode: 'live' | 'mock'; items: MediaTrack[] }>(
+        `/discover/youtube/search?q=${encodeURIComponent(clean)}&limit=6`,
+      );
+      setYtResults(res.items);
+      setYtMode(res.mode);
+    } catch (err) {
+      setYtError(err instanceof ApiError ? err.message : 'Unable to search YouTube Music.');
+    } finally {
+      setYtLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const clean = ytQuery.trim();
+    if (!clean) {
+      void Promise.resolve().then(() => {
+        setYtResults([]);
+        setYtMode(null);
+        setYtError(null);
+      });
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void searchYouTubeMusic(clean);
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [ytQuery, searchYouTubeMusic]);
 
   const filteredTracks =
     selectedCategory === 'ALL' ? trending : trending.filter((t) => t.category === selectedCategory);
@@ -509,6 +555,73 @@ export function DiscoverPage() {
           Advanced Search
         </Link>
       </div>
+
+      {/* YouTube Music Discovery Bar */}
+      <section className="rounded-2xl border border-rose-500/25 bg-slate-900/70 p-4 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="flex items-center gap-2 text-base font-bold text-white">
+              <Video className="h-4 w-4 text-rose-400" /> YouTube Music Discovery
+            </h2>
+            <p className="text-xs text-slate-400">
+              Search official YouTube tracks by title or artist, play via embedded YouTube player, save to playlists, or queue in rooms.
+            </p>
+          </div>
+          {ytMode && (
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold uppercase ${
+                ytMode === 'live' ? 'bg-emerald-500/15 text-emerald-300' : 'bg-amber-500/15 text-amber-300'
+              }`}
+            >
+              {ytMode === 'live' ? 'Live YouTube Data API v3' : 'Mock Mode (Backend Key Unset)'}
+            </span>
+          )}
+        </div>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void searchYouTubeMusic(ytQuery);
+          }}
+          className="flex gap-2"
+        >
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+            <input
+              type="search"
+              aria-label="Search YouTube music"
+              value={ytQuery}
+              onChange={(e) => setYtQuery(e.target.value)}
+              placeholder="Search YouTube by song title or artist..."
+              className="w-full rounded-xl border border-slate-700 bg-slate-950 py-2 pl-9 pr-3 text-sm text-white focus:border-rose-500 focus:outline-none"
+            />
+          </div>
+          <button
+            type="submit"
+            className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-500"
+          >
+            Search YouTube
+          </button>
+        </form>
+        {ytError && <ErrorBanner message={ytError} onRetry={() => void searchYouTubeMusic(ytQuery)} />}
+        {ytLoading ? (
+          <LoadingSkeleton rows={2} />
+        ) : ytResults.length > 0 ? (
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {ytResults.map((t) => (
+              <TrackCard
+                key={t.id}
+                track={t}
+                onPlay={(item) => playTrack(item, ytResults)}
+                onAddQueue={(item) => {
+                  setQueue(queue.some((q) => q.id === item.id) ? queue : [...queue, item]);
+                  pushToast('info', `Queued "${item.title}"`);
+                }}
+                onSavePlaylist={openSaveModal}
+              />
+            ))}
+          </div>
+        ) : null}
+      </section>
 
       <div className="flex flex-wrap gap-2">
         <button
@@ -628,9 +741,11 @@ export function SearchPage() {
     artists: Array<{ artistExternalId: string; artistName: string; trackCount: number; artworkUrl: string | null }>;
     playlists: PublicPlaylistSummary[];
   }>({ tracks: [], videos: [], artists: [], playlists: [] });
+  const [ytMode, setYtMode] = useState<'live' | 'mock' | null>(null);
   const [history, setHistory] = useState<SearchHistoryEntry[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const initialSearchDoneRef = React.useRef(false);
 
   const { playTrack, queue, setQueue } = usePlayerStore();
   const pushToast = useAuthStore((s) => s.pushToast);
@@ -651,6 +766,15 @@ export function SearchPage() {
       setLoading(true);
       setError(null);
       try {
+        if (pValue === 'YOUTUBE' && qValue.trim()) {
+          const ytRes = await apiRequest<{ mode: 'live' | 'mock'; items: MediaTrack[] }>(
+            `/discover/youtube/search?q=${encodeURIComponent(qValue.trim())}&limit=12`,
+          );
+          setYtMode(ytRes.mode);
+          setResults({ tracks: [], videos: ytRes.items, artists: [], playlists: [] });
+          return;
+        }
+        setYtMode(null);
         const qs = new URLSearchParams();
         if (qValue.trim()) qs.set('q', qValue.trim());
         qs.set('type', tValue);
@@ -669,11 +793,20 @@ export function SearchPage() {
 
   useEffect(() => {
     void Promise.resolve().then(() => {
+      initialSearchDoneRef.current = true;
       void fetchHistory();
       void runSearch(initialQ, type, provider);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (!initialSearchDoneRef.current) return;
+    const timer = window.setTimeout(() => {
+      void runSearch(query, type, provider);
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [query, type, provider, runSearch]);
 
   const onSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -730,6 +863,7 @@ export function SearchPage() {
           className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white sm:col-span-2"
         >
           <option value="">All Providers</option>
+          <option value="YOUTUBE">YouTube Music</option>
           <option value="SAMPLE_CC">SAMPLE_CC</option>
           <option value="JAMENDO">JAMENDO</option>
         </select>
@@ -765,6 +899,13 @@ export function SearchPage() {
         </div>
       )}
 
+      {ytMode && (
+        <div className="flex items-center justify-between rounded-xl border border-rose-500/25 bg-rose-500/10 px-3.5 py-2 text-xs text-rose-200">
+          <span>
+            YouTube Music Discovery ({ytMode === 'live' ? 'Live YouTube Data API v3' : 'Mock mode — configure a backend YouTube API key for live results'})
+          </span>
+        </div>
+      )}
       {error && <ErrorBanner message={error} />}
       {loading ? (
         <LoadingSkeleton rows={4} />

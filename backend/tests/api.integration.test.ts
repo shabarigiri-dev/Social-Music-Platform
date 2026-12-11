@@ -245,6 +245,27 @@ describe('Social Music & Watch-Together Platform — API & Security Integration'
       .set('Authorization', `Bearer ${aliceToken}`);
     expect(getPl.status).toBe(200);
     expect(getPl.body.items).toHaveLength(1);
+
+    // YouTube Music discovery search persists MediaReference compatible with playlists & rooms
+    const badYtSearch = await request(bundle.app)
+      .get('/api/v1/discover/youtube/search?q=')
+      .set('Authorization', `Bearer ${aliceToken}`);
+    expect(badYtSearch.status).toBe(400);
+
+    const ytSearch = await request(bundle.app)
+      .get('/api/v1/discover/youtube/search?q=lofi&limit=3')
+      .set('Authorization', `Bearer ${aliceToken}`);
+    expect(ytSearch.status).toBe(200);
+    expect(['live', 'mock']).toContain(ytSearch.body.mode);
+    expect(ytSearch.body.items.length).toBeGreaterThan(0);
+    const ytItem = ytSearch.body.items[0] as { id: string; provider: string; externalId: string };
+    expect(ytItem.provider).toBe('YOUTUBE');
+
+    const addYtPl = await request(bundle.app)
+      .post(`/api/v1/playlists/${playlistId}/items`)
+      .set('Authorization', `Bearer ${aliceToken}`)
+      .send({ mediaRefId: ytItem.id });
+    expect(addYtPl.status).toBe(201);
   });
 
   it('handles friend requests, blocking, and abuse reporting', async () => {
