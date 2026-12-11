@@ -67,6 +67,7 @@ jobs:
       - name: Validate JSON/YAML deployment descriptors (no auto-deploy)
         run: |
           node -e "JSON.parse(require('fs').readFileSync('frontend/vercel.json','utf8')); console.log('vercel.json OK');"
-          test -f render.yaml && echo "render.yaml OK"
+          ruby -ryaml -e "YAML.load_file('render.yaml'); puts 'render.yaml OK';"
+          grep -q 'provider = "mysql"' backend/prisma/migrations/migration_lock.toml && echo "migration_lock.toml OK"
           test -f backend/.env.production.example && echo "backend/.env.production.example OK"
           test -f frontend/.env.production.example && echo "frontend/.env.production.example OK"

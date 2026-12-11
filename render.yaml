@@ -44,7 +44,7 @@ services:
     runtime: static
     rootDir: frontend
     autoDeploy: false
-    buildCommand: npm ci --include=dev && API_CLEAN="${API_HOST#https://}"; API_CLEAN="${API_CLEAN%/}"; VITE_API_BASE_URL="https://${API_CLEAN}/api/v1" VITE_SOCKET_URL="https://${API_CLEAN}" npm run build
+    buildCommand: npm ci --include=dev && API_CLEAN="${API_HOST#https://}"; API_CLEAN="${API_CLEAN%/}"; [ -n "$API_CLEAN" ] || { echo "API_HOST is empty" >&2; exit 1; }; VITE_API_BASE_URL="https://${API_CLEAN}/api/v1" VITE_SOCKET_URL="https://${API_CLEAN}" npm run build
     staticPublishPath: dist
     envVars:
       - key: NODE_VERSION

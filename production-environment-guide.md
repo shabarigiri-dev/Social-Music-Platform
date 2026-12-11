@@ -1,37 +1,41 @@
 # Production Environment Configuration Guide (\$0 Stack)
 
-> **Security Rule:** Keep secrets exclusively in provider dashboards (Vercel & Render Environment Variables). Never commit `.env.production` files or expose `DATABASE_URL` / JWT keys in frontend `VITE_*` variables.
+> **Security Rule:** Keep secrets exclusively in Render Dashboard -> Environment. Never commit `.env` or `.env.production` files, and never place `DATABASE_URL`, JWT secrets, or API secrets in frontend `VITE_*` variables.
 
 ---
 
-## 1. Vercel Hobby (`frontend/`)
+## 1. Render Static Site (`soundsync-rooms` -> `frontend/`)
 
-Configure in **Vercel Project -> Settings -> Environment Variables**:
+Configured via [`render.yaml`](file:///c:/Users/welcome/Desktop/Social-Music-Platform/render.yaml) (`runtime: static`, `rootDir: frontend`, `staticPublishPath: dist`):
 
-| Variable | Example Value | Security / Notes |
+| Variable | Value / Source | Security / Notes |
 | :--- | :--- | :--- |
-| `VITE_API_BASE_URL` | `https://soundsync-api.onrender.com/api/v1` | Public HTTPS API URL pointing to actual Render service hostname (`soundsync-api` or alternate) |
-| `VITE_SOCKET_URL` | `https://soundsync-api.onrender.com` | Explicit Socket.IO server origin (`vercel.json` does not proxy WS) |
+| `NODE_VERSION` | `22` | Matches CI and `frontend/package.json` `engines.node` |
+| `API_HOST` | `fromService` -> `soundsync-rooms-api` (`envVarKey: RENDER_EXTERNAL_HOSTNAME`) | Public backend hostname injected automatically by Render Blueprint |
+| `VITE_API_BASE_URL` | `https://${API_CLEAN}/api/v1` (build-time) | Computed in `render.yaml` `buildCommand` from `API_HOST` |
+| `VITE_SOCKET_URL` | `https://${API_CLEAN}` (build-time) | Explicit Socket.IO server origin (`wss://` over TLS) |
 
-Root Directory: `frontend` (auto-reads [frontend/vercel.json](file:///c:/Users/welcome/Desktop/Social-Music-Platform/frontend/vercel.json)).
+> **Manual Template Reference:** [`frontend/.env.production.example`](file:///c:/Users/welcome/Desktop/Social-Music-Platform/frontend/.env.production.example) documents the exact `VITE_*` keys if deploying manually outside a Blueprint.
 
 ---
 
-## 2. Render Free Web Service (`backend/`)
+## 2. Render Free Web Service (`soundsync-rooms-api` -> `backend/`)
 
-Configure in **Render Service -> Environment** (matches [backend/.env.production.example](file:///c:/Users/welcome/Desktop/Social-Music-Platform/backend/.env.production.example) and [render.yaml](file:///c:/Users/welcome/Desktop/Social-Music-Platform/render.yaml)):
+Configure in **Render Dashboard -> `soundsync-rooms-api` -> Environment** (matches [`backend/.env.production.example`](file:///c:/Users/welcome/Desktop/Social-Music-Platform/backend/.env.production.example) and [`render.yaml`](file:///c:/Users/welcome/Desktop/Social-Music-Platform/render.yaml)):
 
-| Variable | Recommended Value | Notes |
+| Variable | Value / Requirement | Notes |
 | :--- | :--- | :--- |
+| `NODE_VERSION` | `22` | Matches CI and `backend/package.json` `engines.node` |
 | `NODE_ENV` | `production` | Enables `Secure` cookies, sanitizes 500 error stacks, enables `trust proxy` |
-| `CORS_ORIGIN` | `https://soundsync.vercel.app` | Exact Vercel-assigned frontend origin (update immediately if Vercel assigns e.g. `https://soundsync-rooms.vercel.app`) |
-| `COOKIE_SAME_SITE` | `none` | Mandatory for cross-origin refresh cookie exchange between `*.vercel.app` & `*.onrender.com` |
-| `DATABASE_URL` | `mysql://USER:PASS@gateway01.<region>.prod.aws.tidbcloud.com:4000/social_platform_prod?sslaccept=strict&connection_limit=5&pool_timeout=15` | Enforce TLS (`sslaccept=strict`) & small connection pool for Render 512 MB RAM & TiDB idle limits |
-| `EPHEMERAL_STORE_DRIVER` | `memory` | Single-node adapter for Render Free single instance |
-| `EMAIL_DRIVER` | `console` (or `resend`) | `console` logs redacted metadata; set `resend` + `RESEND_API_KEY` + `EMAIL_FROM` for real mail |
-| `STORAGE_DRIVER` | `disabled` (or `cloudinary`) | `disabled` prevents silent data loss on Render ephemeral disk; set `cloudinary` + keys for CDN uploads |
-| `JWT_ACCESS_SECRET` | Random >= 48 chars | Generate via `openssl rand -base64 48` (or Render `generateValue`) |
-| `JWT_REFRESH_SECRET` | Random >= 48 chars | Must differ from `JWT_ACCESS_SECRET` |
-| `OAUTH_ENCRYPTION_KEY` | Random >= 48 chars | AES-256-GCM key for MFA/OAuth secrets |
+| `PORT` | Injected by Render (`10000`) | Do not hardcode in Render Dashboard; `env.ts` defaults to `4000` locally |
+| `CORS_ORIGIN` | `https://soundsync-rooms.onrender.com` | Exact frontend origin (no trailing slash; update if Render assigns a different suffix) |
+| `COOKIE_SAME_SITE` | `none` | Mandatory for cross-origin refresh cookies between `*.onrender.com` subdomains |
+| `DATABASE_URL` | `mysql://<prefix>.social_prod_user:<PASSWORD>@<TIDB_HOST>:4000/social_platform_prod?sslaccept=strict&connection_limit=5&pool_timeout=15` | **DML-only runtime user** (`SELECT, INSERT, UPDATE, DELETE` only); never use `.root` |
+| `EPHEMERAL_STORE_DRIVER` | `memory` | Single-node bounded adapter (`10,000` entries) for Render Free single instance |
+| `EMAIL_DRIVER` | `console` *(or `resend`)* | `console` logs redacted metadata; note `requireVerifiedEmail` endpoints (room invites, friend requests) require real verification delivery via `resend` + `RESEND_API_KEY` + `EMAIL_FROM` |
+| `STORAGE_DRIVER` | `disabled` *(or `cloudinary`)* | `disabled` returns HTTP `503` cleanly instead of losing files on Render ephemeral disk; set `cloudinary` + `CLOUDINARY_*` for `$0` CDN uploads |
+| `JWT_ACCESS_SECRET` | Random >= 48 chars | `generateValue: true` in `render.yaml` |
+| `JWT_REFRESH_SECRET` | Random >= 48 chars | `generateValue: true` in `render.yaml` (distinct from access secret) |
+| `OAUTH_ENCRYPTION_KEY` | Random >= 48 chars | `generateValue: true` in `render.yaml` (AES-256-GCM key for MFA/OAuth secrets) |
 | `ACCESS_TOKEN_TTL_SECONDS` | `900` | 15 minutes |
 | `REFRESH_TOKEN_TTL_DAYS` | `14` | 14 days rolling family |

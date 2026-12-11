@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { App } from './App';
+import { ApiError, apiRequest } from './core/api/client';
 import { resolveApiBaseUrl, resolveSocketUrl } from './core/api/envUrls';
 import { useAuthStore } from './core/store/useAuthStore';
 import { usePlayerStore } from './core/store/usePlayerStore';
@@ -452,5 +453,20 @@ describe('SoundSync Frontend Application', () => {
     const resendBtn = await screen.findByRole('button', { name: /Resend Email/i });
     fireEvent.click(resendBtn);
     expect(await screen.findByText(/Too many authentication attempts/i)).toBeInTheDocument();
+  });
+
+  it('maps non-JSON HTTP error payloads cleanly to ApiError', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('<html><body>503 Service Unavailable</body></html>', { status: 503 })),
+    );
+
+    await expect(apiRequest('/health/ready', { skipAuth: true })).rejects.toMatchObject({
+      name: 'Error',
+      status: 503,
+      code: 'REQUEST_FAILED',
+      message: 'Request failed (503)',
+    });
+    expect(ApiError).toBeDefined();
   });
 });
