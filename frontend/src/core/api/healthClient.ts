@@ -1,3 +1,5 @@
+import { resolveApiBaseUrl } from './envUrls';
+
 export interface HealthResponse {
   status: string;
   service: string;
@@ -15,7 +17,7 @@ export interface HealthResponse {
   timestamp: string;
 }
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL ?? '/api/v1';
+const API_BASE = resolveApiBaseUrl();
 
 export async function fetchApiHealth(): Promise<HealthResponse> {
   const response = await fetch(`${API_BASE}/health`);

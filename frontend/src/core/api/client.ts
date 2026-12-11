@@ -1,6 +1,7 @@
 import { useAuthStore } from '../store/useAuthStore';
+import { resolveApiBaseUrl } from './envUrls';
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL ?? '/api/v1';
+const API_BASE = resolveApiBaseUrl();
 
 export function resolveBackendAssetUrl(url: string | null | undefined): string | null {
   if (!url) return null;

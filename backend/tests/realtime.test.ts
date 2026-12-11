@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { io as createClient, type Socket } from 'socket.io-client';
 import { createApp, type AppBundle } from '../src/app';
+import { env } from '../src/config/env';
 import { createRealtimeGateway, type RealtimeGateway } from '../src/realtime/socketServer';
 import { databaseBoundary } from '../src/common/storage/prismaClient';
 
@@ -198,5 +199,58 @@ describe('Real-Time Socket.IO Room Sync & Chat Security', () => {
     expect(sendChatAck.ok).toBe(true);
     const msg = await chatReceived;
     expect(msg.content).toBe('Hello synchronized listeners!');
+  });
+
+  it('normalizes CORS_ORIGIN whitespace and trailing slashes for Socket.IO handshakes while enforcing exact matching', async () => {
+    const originalCors = env.CORS_ORIGIN;
+    (env as { CORS_ORIGIN: string }).CORS_ORIGIN =
+      '  http://localhost:5173/ , https://soundsync-rooms.onrender.com///  ';
+
+    const corsServer = http.createServer(bundle.app);
+    let corsGateway: RealtimeGateway | null = null;
+    try {
+      corsGateway = createRealtimeGateway(corsServer, {
+        roomsService: bundle.roomsService,
+        chatService: bundle.chatService,
+        socialService: bundle.socialService,
+      });
+
+      const pollOk1 = await request(corsServer)
+        .get('/realtime/?EIO=4&transport=polling')
+        .set('Origin', 'http://localhost:5173');
+      expect(pollOk1.headers['access-control-allow-origin']).toBe('http://localhost:5173');
+      expect(pollOk1.headers['access-control-allow-credentials']).toBe('true');
+
+      const pollOk2 = await request(corsServer)
+        .get('/realtime/?EIO=4&transport=polling')
+        .set('Origin', 'https://soundsync-rooms.onrender.com');
+      expect(pollOk2.headers['access-control-allow-origin']).toBe('https://soundsync-rooms.onrender.com');
+      expect(pollOk2.headers['access-control-allow-credentials']).toBe('true');
+
+      const pollEvil = await request(corsServer)
+        .get('/realtime/?EIO=4&transport=polling')
+        .set('Origin', 'https://evil.example.com');
+      expect(pollEvil.headers['access-control-allow-origin']).toBeUndefined();
+
+      const pollSlash = await request(corsServer)
+        .get('/realtime/?EIO=4&transport=polling')
+        .set('Origin', 'https://soundsync-rooms.onrender.com/');
+      expect(pollSlash.headers['access-control-allow-origin']).toBeUndefined();
+
+      await new Promise<void>((resolve) => {
+        corsServer.listen(0, '127.0.0.1', () => resolve());
+      });
+      const addr = corsServer.address();
+      const corsPort = typeof addr === 'object' && addr ? addr.port : 0;
+      const client = await connectRealtimeClient(corsPort, hostToken);
+      expect(client.connected).toBe(true);
+      client.disconnect();
+    } finally {
+      if (corsGateway) {
+        await corsGateway.close();
+      }
+      await new Promise<void>((resolve) => corsServer.close(() => resolve()));
+      (env as { CORS_ORIGIN: string }).CORS_ORIGIN = originalCors;
+    }
   });
 });

@@ -96,7 +96,7 @@ export function LandingPage() {
             <div className="mt-5 space-y-3">
               <div className="rounded-2xl border border-slate-800 bg-slate-950/70 p-4">
                 <div className="flex items-center gap-3">
-                  <Disc3 className="h-9 w-9 animate-spin text-indigo-400" style={{ animationDuration: '8s' }} />
+                  <Disc3 className="h-9 w-9 animate-spin motion-reduce:animate-none text-indigo-400" style={{ animationDuration: '8s' }} />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-semibold text-white">Midnight Neon Skyline (CC-BY)</p>
                     <p className="truncate text-xs text-slate-400">Synthwave Commons • Demo Catalog</p>
@@ -394,7 +394,6 @@ export function LoginPage() {
   const [mfaCode, setMfaCode] = useState('');
 
   const [verifyToken, setVerifyToken] = useState(initialTab === 'verify' ? initialToken : '');
-  const [resendEmail, setResendEmail] = useState('');
 
   const [forgotEmail, setForgotEmail] = useState('');
   const [resetToken, setResetToken] = useState(initialTab === 'forgot' ? initialToken : '');
@@ -480,27 +479,6 @@ export function LoginPage() {
       }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Verification failed.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleResendVerification = async () => {
-    if (!resendEmail.trim()) {
-      setError('Enter your email address to resend a verification token.');
-      return;
-    }
-    setError(null);
-    setLoading(true);
-    try {
-      const res = await apiRequest<{ message: string }>('/auth/verify-email/resend', {
-        method: 'POST',
-        skipAuth: true,
-        body: JSON.stringify({ email: resendEmail.trim() }),
-      });
-      setNotice(res.message);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Could not resend verification email.');
     } finally {
       setLoading(false);
     }
@@ -701,25 +679,23 @@ export function LoginPage() {
               </button>
             </form>
 
-            <div className="border-t border-slate-800 pt-4">
-              <p className="text-xs font-medium text-slate-400">Need a fresh token?</p>
-              <div className="mt-2 flex gap-2">
-                <input
-                  type="email"
-                  value={resendEmail}
-                  onChange={(e) => setResendEmail(e.target.value)}
-                  placeholder="Account email"
-                  className="min-w-0 flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-indigo-500 focus:outline-none"
-                />
-                <button
-                  type="button"
-                  disabled={loading}
-                  onClick={handleResendVerification}
-                  className="rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700"
-                >
-                  Resend
-                </button>
-              </div>
+            <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4 text-xs text-slate-300">
+              <p className="font-semibold text-slate-200">Need a fresh verification email?</p>
+              <p className="mt-1 leading-relaxed text-slate-400">
+                Sign in to your account first, then open <strong>Settings → Resend Email</strong> (or select{' '}
+                <strong>Verify Email</strong> in the top bar) to request a new verification token safely.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setTab('login');
+                  setError(null);
+                  setNotice(null);
+                }}
+                className="mt-3 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 font-medium text-slate-200 hover:bg-slate-700"
+              >
+                Go to Sign In
+              </button>
             </div>
           </div>
         )}
@@ -752,23 +728,36 @@ export function LoginPage() {
 
             <form onSubmit={handleConfirmReset} className="space-y-3 border-t border-slate-800 pt-4">
               <p className="text-xs font-medium text-slate-300">Already have a reset token?</p>
-              <input
-                type="text"
-                required
-                value={resetToken}
-                onChange={(e) => setResetToken(e.target.value)}
-                placeholder="Reset token"
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none"
-              />
-              <input
-                type="password"
-                required
-                minLength={8}
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="New password"
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none"
-              />
+              <div>
+                <label htmlFor="reset-token" className="block text-xs font-medium text-slate-300">
+                  Password reset token
+                </label>
+                <input
+                  id="reset-token"
+                  type="text"
+                  required
+                  value={resetToken}
+                  onChange={(e) => setResetToken(e.target.value)}
+                  placeholder="Reset token"
+                  className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label htmlFor="reset-new-password" className="block text-xs font-medium text-slate-300">
+                  New password
+                </label>
+                <input
+                  id="reset-new-password"
+                  type="password"
+                  required
+                  minLength={8}
+                  autoComplete="new-password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="New password"
+                  className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none"
+                />
+              </div>
               <button
                 type="submit"
                 disabled={loading}
@@ -786,6 +775,107 @@ export function LoginPage() {
             Create an account
           </Link>
         </p>
+      </div>
+    </div>
+  );
+}
+
+export function VerifyEmailPage() {
+  const [searchParams] = useSearchParams();
+  const { user, setUser, pushToast } = useAuthStore();
+  const [token, setToken] = useState(searchParams.get('token') ?? '');
+  const [loading, setLoading] = useState(false);
+  const [verified, setVerified] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setLoading(true);
+    try {
+      const res = await apiRequest<{ verified: boolean }>('/auth/verify-email', {
+        method: 'POST',
+        skipAuth: true,
+        body: JSON.stringify({ token: token.trim() }),
+      });
+      if (res.verified) {
+        setVerified(true);
+        if (user) {
+          setUser({ ...user, emailVerified: true });
+        }
+        pushToast('success', 'Email verified successfully!');
+      }
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Verification failed.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-slate-950 px-4 py-10 text-slate-100">
+      <div className="w-full max-w-md rounded-3xl border border-slate-800 bg-slate-900/75 p-6 shadow-2xl sm:p-8">
+        <Link
+          to={user ? '/dashboard' : '/login'}
+          className="inline-flex items-center gap-2 text-xs font-medium text-indigo-400 hover:text-indigo-300"
+        >
+          ← Back to {user ? 'Dashboard' : 'Sign In'}
+        </Link>
+        <h1 className="mt-3 text-2xl font-bold text-white">Verify Your Email</h1>
+        <p className="mt-1 text-sm text-slate-400">
+          Confirm your email verification token to enable friend requests and room invitations.
+        </p>
+
+        {error && (
+          <div className="mt-4">
+            <ErrorBanner message={error} />
+          </div>
+        )}
+
+        {verified ? (
+          <div className="mt-6 space-y-4 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-5 text-sm text-emerald-100">
+            <div className="flex items-start gap-2.5">
+              <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-400" />
+              <p>Your email address is verified.</p>
+            </div>
+            <Link
+              to={user ? '/dashboard' : '/login'}
+              className="inline-block rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
+            >
+              {user ? 'Continue to Dashboard' : 'Sign In'}
+            </Link>
+          </div>
+        ) : (
+          <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+            <div>
+              <label htmlFor="direct-verify-token" className="block text-xs font-medium text-slate-300">
+                Verification token
+              </label>
+              <input
+                id="direct-verify-token"
+                type="text"
+                required
+                value={token}
+                onChange={(e) => setToken(e.target.value)}
+                placeholder="Paste verification token"
+                className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white focus:border-indigo-500 focus:outline-none"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full rounded-xl bg-indigo-500 py-2.5 text-sm font-semibold text-white hover:bg-indigo-400 disabled:opacity-50"
+            >
+              {loading ? 'Verifying...' : 'Verify Email Address'}
+            </button>
+            <p className="text-center text-xs text-slate-400">
+              Need a new token?{' '}
+              <Link to={user ? '/settings' : '/login'} className="font-semibold text-indigo-400 hover:text-indigo-300">
+                {user ? 'Resend in Settings' : 'Sign in and resend in Settings'}
+              </Link>
+            </p>
+          </form>
+        )}
       </div>
     </div>
   );

@@ -28,9 +28,10 @@ interface PlaylistRecord {
   ownerId: string;
   title: string;
   description?: string | null;
-  coverImageUrl?: string | null;
+  coverUrl?: string | null;
   visibility: 'PUBLIC' | 'FRIENDS_ONLY' | 'PRIVATE';
   isCollaborative: boolean;
+  likedByMe?: boolean;
   owner?: { id: string; username: string; profile?: { displayName?: string | null } | null };
   items?: PlaylistItemRow[];
   _count?: { items?: number; likes?: number };
@@ -164,8 +165,8 @@ export function PlaylistsIndexPage() {
             >
               <div>
                 <div className="mb-3 flex aspect-video items-center justify-center overflow-hidden rounded-xl bg-slate-950">
-                  {p.coverImageUrl ? (
-                    <img src={resolveBackendAssetUrl(p.coverImageUrl) ?? ''} alt={p.title} className="h-full w-full object-cover" />
+                  {p.coverUrl ? (
+                    <img src={resolveBackendAssetUrl(p.coverUrl) ?? ''} alt={p.title} className="h-full w-full object-cover" />
                   ) : (
                     <ListMusic className="h-10 w-10 text-indigo-400/70" />
                   )}
@@ -213,6 +214,7 @@ export function PlaylistDetailsPage() {
     try {
       const res = await apiRequest<PlaylistRecord>(`/playlists/${id}`);
       setPlaylist(res);
+      setLiked(Boolean(res.likedByMe));
       setEditTitle(res.title);
       setEditDescription(res.description ?? '');
       setEditVisibility(res.visibility);
@@ -342,8 +344,8 @@ export function PlaylistDetailsPage() {
       <div className="flex flex-wrap items-start justify-between gap-5 rounded-3xl border border-slate-800 bg-slate-900/70 p-6">
         <div className="flex flex-wrap items-center gap-5">
           <div className="flex h-28 w-28 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-slate-950">
-            {playlist.coverImageUrl ? (
-              <img src={resolveBackendAssetUrl(playlist.coverImageUrl) ?? ''} alt={playlist.title} className="h-full w-full object-cover" />
+            {playlist.coverUrl ? (
+              <img src={resolveBackendAssetUrl(playlist.coverUrl) ?? ''} alt={playlist.title} className="h-full w-full object-cover" />
             ) : (
               <ListMusic className="h-10 w-10 text-indigo-400" />
             )}
@@ -391,7 +393,13 @@ export function PlaylistDetailsPage() {
               </button>
               <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-700 px-3.5 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-800">
                 <ImagePlus className="h-4 w-4" /> Upload Cover
-                <input type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={handleCoverUpload} />
+                <input
+                  type="file"
+                  aria-label="Upload playlist cover"
+                  accept="image/png,image/jpeg,image/webp"
+                  className="hidden"
+                  onChange={handleCoverUpload}
+                />
               </label>
               {!confirmDelete ? (
                 <button
@@ -419,6 +427,7 @@ export function PlaylistDetailsPage() {
         <form onSubmit={handleSaveMeta} className="grid gap-3 rounded-2xl border border-indigo-500/30 bg-slate-900 p-4 sm:grid-cols-12">
           <input
             type="text"
+            aria-label="Edit playlist title"
             required
             value={editTitle}
             onChange={(e) => setEditTitle(e.target.value)}
@@ -427,12 +436,14 @@ export function PlaylistDetailsPage() {
           />
           <input
             type="text"
+            aria-label="Edit playlist description"
             value={editDescription}
             onChange={(e) => setEditDescription(e.target.value)}
             placeholder="Description"
             className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white sm:col-span-4"
           />
           <select
+            aria-label="Edit playlist visibility"
             value={editVisibility}
             onChange={(e) => setEditVisibility(e.target.value as typeof editVisibility)}
             className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white sm:col-span-2"
@@ -451,6 +462,7 @@ export function PlaylistDetailsPage() {
         <div className="flex items-center gap-2">
           <input
             type="search"
+            aria-label="Filter playlist tracks"
             value={filterText}
             onChange={(e) => setFilterText(e.target.value)}
             placeholder="Filter tracks in this playlist by title, artist, or provider..."

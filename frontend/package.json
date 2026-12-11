@@ -4,6 +4,9 @@
   "private": true,
   "type": "module",
   "description": "React + TypeScript + Tailwind CSS frontend for the Social Music and Watch-Together Platform",
+  "engines": {
+    "node": "^22.13.0 || ^24.0.0 || ^26.0.0"
+  },
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

@@ -1,5 +1,6 @@
 # Render $0 Full-Stack Blueprint (Free Web Service API + Free Static Site SPA)
-# Review before importing in Render Dashboard. Supply DATABASE_URL interactively in Render UI.
+# Review before importing in Render Dashboard. Supply DML-only DATABASE_URL interactively in Render UI.
+# Database schema migrations run out-of-band via a dedicated migration account prior to deployment.
 services:
   - type: web
     name: soundsync-rooms-api
@@ -8,9 +9,11 @@ services:
     rootDir: backend
     autoDeploy: false
     buildCommand: npm ci --include=dev && npx prisma generate && npm run build
-    startCommand: npx prisma migrate deploy && npm run start
+    startCommand: npm run start
     healthCheckPath: /api/v1/health/live
     envVars:
+      - key: NODE_VERSION
+        value: "22"
       - key: NODE_ENV
         value: production
       - key: CORS_ORIGIN
@@ -44,6 +47,8 @@ services:
     buildCommand: npm ci --include=dev && API_CLEAN="${API_HOST#https://}"; VITE_API_BASE_URL="https://${API_CLEAN}/api/v1" VITE_SOCKET_URL="https://${API_CLEAN}" npm run build
     staticPublishPath: dist
     envVars:
+      - key: NODE_VERSION
+        value: "22"
       - key: API_HOST
         fromService:
           type: web

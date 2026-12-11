@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "description": "Modular monolith backend for the Social Music and Watch-Together Platform",
+  "engines": {
+    "node": "^22.13.0 || ^24.0.0 || ^26.0.0"
+  },
   "main": "dist/server.js",
   "scripts": {
     "dev": "tsx watch src/server.ts",

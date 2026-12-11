@@ -1,7 +1,8 @@
 import { io, type Socket } from 'socket.io-client';
 import { useAuthStore } from '../store/useAuthStore';
+import { resolveSocketUrl } from '../api/envUrls';
 
-const SOCKET_ORIGIN = import.meta.env.VITE_SOCKET_URL ?? window.location.origin;
+const SOCKET_ORIGIN = resolveSocketUrl();
 
 class RealtimeSocketManager {
   private socket: Socket | null = null;

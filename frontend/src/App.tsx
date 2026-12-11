@@ -6,7 +6,7 @@ import { useAuthStore } from './core/store/useAuthStore';
 import { socketManager } from './core/realtime/socketClient';
 import { ErrorBoundary, LoadingSkeleton, ToastContainer } from './shared/components/UIPrimitives';
 import { AppShell } from './shared/layouts/AppShell';
-import { LandingPage, LegalPage, LoginPage, RegisterPage } from './features/auth/AuthPages';
+import { LandingPage, LegalPage, LoginPage, RegisterPage, VerifyEmailPage } from './features/auth/AuthPages';
 import {
   ArtistDetailsPage,
   DashboardPage,
@@ -70,6 +70,19 @@ function StaffRoute({ children }: { children: React.ReactNode }) {
     return <Navigate to="/dashboard" replace />;
   }
   return <>{children}</>;
+}
+
+function VerifyEmailRoute() {
+  const { user, initialized } = useAuthStore();
+  const location = useLocation();
+  if (!initialized) return <BootstrapLoader />;
+  if (!user) {
+    const params = new URLSearchParams(location.search);
+    const token = params.get('token');
+    const target = token ? `/login?tab=verify&token=${encodeURIComponent(token)}` : '/login?tab=verify';
+    return <Navigate to={target} replace />;
+  }
+  return <VerifyEmailPage />;
 }
 
 export function ErrorFallbackPage() {
@@ -175,6 +188,7 @@ export function App() {
             </PublicOnlyRoute>
           }
         />
+        <Route path="/verify-email" element={<VerifyEmailRoute />} />
         <Route path="/legal/:docType" element={<LegalPage />} />
         <Route path="/error" element={<ErrorFallbackPage />} />
 

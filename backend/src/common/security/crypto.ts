@@ -124,3 +124,10 @@ export function verifyTotpCode(secretBase32: string, code: string, windowSteps =
   }
   return false;
 }
+
+/**
+ * Determine whether an account suspension is currently active (indefinite if no expiry is set).
+ */
+export function isSuspensionActive(suspendedUntil: Date | null): boolean {
+  return !suspendedUntil || suspendedUntil > new Date();
+}

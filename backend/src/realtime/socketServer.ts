@@ -1,7 +1,7 @@
 import type { Server as HttpServer } from 'node:http';
 import { Server as SocketIOServer, type Socket } from 'socket.io';
 import { z } from 'zod';
-import { env } from '../config/env';
+import { env, parseCorsOrigins } from '../config/env';
 import { verifyAccessToken } from '../common/security/crypto';
 import { databaseBoundary } from '../common/storage/prismaClient';
 import type { RoomsService } from '../modules/rooms/rooms.service';
@@ -60,7 +60,7 @@ export function createRealtimeGateway(
     pingInterval: 25_000,
     pingTimeout: 20_000,
     cors: {
-      origin: env.CORS_ORIGIN.split(',').map((s) => s.trim()),
+      origin: parseCorsOrigins(env.CORS_ORIGIN),
       credentials: true,
     },
   });

@@ -979,7 +979,7 @@ export function ListeningRoomPage() {
           {floatingReactions.length > 0 && (
             <div className="pointer-events-none absolute right-4 top-4 flex gap-2">
               {floatingReactions.map((r) => (
-                <span key={r.id} className="animate-bounce rounded-full bg-slate-950/80 px-2.5 py-1 text-sm shadow">
+                <span key={r.id} className="animate-bounce motion-reduce:animate-none rounded-full bg-slate-950/80 px-2.5 py-1 text-sm shadow">
                   {r.emoji} <span className="text-[10px] text-slate-400">@{r.username}</span>
                 </span>
               ))}

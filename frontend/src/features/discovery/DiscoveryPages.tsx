@@ -1096,7 +1096,7 @@ export function FullPlayerPage() {
             {currentTrack.artworkUrl ? (
               <img src={currentTrack.artworkUrl} alt={currentTrack.title} className="h-full w-full object-cover" />
             ) : (
-              <Disc3 className={`h-20 w-20 text-indigo-400 ${isPlaying ? 'animate-spin' : ''}`} style={{ animationDuration: '9s' }} />
+              <Disc3 className={`h-20 w-20 text-indigo-400 ${isPlaying ? 'animate-spin motion-reduce:animate-none' : ''}`} style={{ animationDuration: '9s' }} />
             )}
           </div>
 

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { createApp, type AppBundle } from '../src/app';
+import { env } from '../src/config/env';
 import { databaseBoundary } from '../src/common/storage/prismaClient';
 
 const RUN_TAG = `t${Date.now().toString(36)}`;
@@ -282,5 +283,147 @@ describe('Social Music & Watch-Together Platform — API & Security Integration'
       .set('Authorization', `Bearer ${bobToken}`);
     expect(profileBlocked.status).toBe(403);
     expect(aliceId).toBeTruthy();
+  });
+
+  it('normalizes whitespace and trailing slashes in multiple CORS_ORIGIN entries while preserving exact-origin CSRF matching', async () => {
+    const loginRes = await request(bundle.app).post('/api/v1/auth/login').send({
+      identifier: ALICE_EMAIL,
+      password: TEST_PASS,
+    });
+    expect(loginRes.status).toBe(200);
+    let sessionCookies = loginRes.headers['set-cookie'];
+    expect(Array.isArray(sessionCookies)).toBe(true);
+
+    const originalCors = env.CORS_ORIGIN;
+    (env as { CORS_ORIGIN: string }).CORS_ORIGIN =
+      '  http://localhost:5173/ , https://soundsync-rooms.onrender.com///  ';
+    try {
+      const normalizedBundle = createApp();
+
+      // Allowed origin #1 (whitespace & trailing slash stripped in config)
+      const corsOk1 = await request(normalizedBundle.app)
+        .get('/api/v1/health/live')
+        .set('Origin', 'http://localhost:5173');
+      expect(corsOk1.status).toBe(200);
+      expect(corsOk1.headers['access-control-allow-origin']).toBe('http://localhost:5173');
+      expect(corsOk1.headers['access-control-allow-credentials']).toBe('true');
+
+      // Allowed origin #2 across comma-separated list + refresh cookie flow
+      const refreshOk2 = await request(normalizedBundle.app)
+        .post('/api/v1/auth/refresh')
+        .set('Origin', 'https://soundsync-rooms.onrender.com')
+        .set('Cookie', sessionCookies)
+        .set('X-CSRF-Protection', '1');
+      expect(refreshOk2.status).toBe(200);
+      expect(refreshOk2.headers['access-control-allow-origin']).toBe('https://soundsync-rooms.onrender.com');
+      expect(refreshOk2.headers['access-control-allow-credentials']).toBe('true');
+      expect(typeof refreshOk2.body.accessToken).toBe('string');
+      if (Array.isArray(refreshOk2.headers['set-cookie'])) {
+        sessionCookies = refreshOk2.headers['set-cookie'];
+      }
+
+      // Invalid / non-exact origin rejected cleanly (no ACAO header + 403 CSRF Origin rejection)
+      const corsBad = await request(normalizedBundle.app)
+        .get('/api/v1/health/live')
+        .set('Origin', 'https://evil.example.com');
+      expect(corsBad.headers['access-control-allow-origin']).toBeUndefined();
+
+      const refreshBadOrigin = await request(normalizedBundle.app)
+        .post('/api/v1/auth/refresh')
+        .set('Origin', 'https://evil.example.com')
+        .set('Cookie', sessionCookies)
+        .set('X-CSRF-Protection', '1');
+      expect(refreshBadOrigin.status).toBe(403);
+
+      // Trailing slash on request Origin header itself still fails strict exact-origin match
+      const refreshTrailingSlash = await request(normalizedBundle.app)
+        .post('/api/v1/auth/refresh')
+        .set('Origin', 'https://soundsync-rooms.onrender.com/')
+        .set('Cookie', sessionCookies)
+        .set('X-CSRF-Protection', '1');
+      expect(refreshTrailingSlash.status).toBe(403);
+    } finally {
+      (env as { CORS_ORIGIN: string }).CORS_ORIGIN = originalCors;
+    }
+  });
+
+  it('enforces room passcodes on non-PRIVATE rooms and enforces indefinite account suspensions', async () => {
+    // Unblock bob from the earlier social-blocking test so room passcode rules are isolated
+    await request(bundle.app)
+      .delete(`/api/v1/social/blocks/${bobId}`)
+      .set('Authorization', `Bearer ${aliceToken}`);
+
+    // 1. PUBLIC room with passcode must block joining without the valid passcode
+    const passRoomRes = await request(bundle.app)
+      .post('/api/v1/rooms')
+      .set('Authorization', `Bearer ${aliceToken}`)
+      .send({
+        title: `Passcode Public ${RUN_TAG}`,
+        visibility: 'PUBLIC',
+        mode: 'MUSIC',
+        passcode: 'RoomPass99',
+      });
+    expect(passRoomRes.status).toBe(201);
+    const passRoomId = passRoomRes.body.id as string;
+
+    const noPassJoin = await request(bundle.app)
+      .post(`/api/v1/rooms/${passRoomId}/join-check`)
+      .set('Authorization', `Bearer ${bobToken}`)
+      .send({});
+    expect(noPassJoin.status).toBe(403);
+    expect(noPassJoin.body.message).toMatch(/passcode/i);
+
+    const wrongPassJoin = await request(bundle.app)
+      .post(`/api/v1/rooms/${passRoomId}/join-check`)
+      .set('Authorization', `Bearer ${bobToken}`)
+      .send({ passcode: 'WrongPass1' });
+    expect(wrongPassJoin.status).toBe(403);
+    expect(wrongPassJoin.body.message).toMatch(/passcode/i);
+
+    const validPassJoin = await request(bundle.app)
+      .post(`/api/v1/rooms/${passRoomId}/join-check`)
+      .set('Authorization', `Bearer ${bobToken}`)
+      .send({ passcode: 'RoomPass99' });
+    expect(validPassJoin.status).toBe(200);
+    expect(validPassJoin.body.status).toBe('ACTIVE');
+
+    await request(bundle.app)
+      .delete(`/api/v1/rooms/${passRoomId}`)
+      .set('Authorization', `Bearer ${aliceToken}`);
+
+    // 2. Suspended account with suspendedUntil=null remains blocked across auth middleware and login until lifted or expired
+    const prisma = databaseBoundary.getClient();
+    await prisma.account.update({
+      where: { id: bobId },
+      data: { accountStatus: 'SUSPENDED', suspendedUntil: null },
+    });
+    try {
+      const meBlocked = await request(bundle.app)
+        .get('/api/v1/auth/me')
+        .set('Authorization', `Bearer ${bobToken}`);
+      expect(meBlocked.status).toBe(403);
+
+      const loginBlocked = await request(bundle.app).post('/api/v1/auth/login').send({
+        identifier: BOB_USER,
+        password: TEST_PASS,
+      });
+      expect(loginBlocked.status).toBe(403);
+
+      // Expired suspension timestamp auto-lifts on login cleanly
+      await prisma.account.update({
+        where: { id: bobId },
+        data: { accountStatus: 'SUSPENDED', suspendedUntil: new Date(Date.now() - 60_000) },
+      });
+      const loginLifted = await request(bundle.app).post('/api/v1/auth/login').send({
+        identifier: BOB_USER,
+        password: TEST_PASS,
+      });
+      expect(loginLifted.status).toBe(200);
+    } finally {
+      await prisma.account.update({
+        where: { id: bobId },
+        data: { accountStatus: 'ACTIVE', suspendedUntil: null },
+      });
+    }
   });
 });

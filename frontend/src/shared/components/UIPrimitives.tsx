@@ -4,7 +4,7 @@ import { useAuthStore } from '../../core/store/useAuthStore';
 
 export function LoadingSkeleton({ rows = 3 }: { rows?: number }) {
   return (
-    <div className="space-y-3 animate-pulse" aria-busy="true" aria-label="Loading content">
+    <div className="space-y-3 animate-pulse motion-reduce:animate-none" aria-busy="true" aria-label="Loading content">
       {Array.from({ length: rows }).map((_, i) => (
         <div key={i} className="h-16 rounded-xl bg-slate-800/70" />
       ))}

@@ -259,13 +259,13 @@ export class RoomsService {
           if (!invite && !validCode) {
             throw new ForbiddenError('Valid invite link or invitation is required for this private room');
           }
-          if (room.passcodeHash) {
-            if (!options?.passcode || !(await verifyPassword(room.passcodeHash, options.passcode))) {
-              throw new ForbiddenError('Valid room passcode is required');
-            }
-          }
           if (invite && invite.status === 'PENDING') {
             await prisma.roomInvite.update({ where: { id: invite.id }, data: { status: 'ACCEPTED' } });
+          }
+        }
+        if (room.passcodeHash) {
+          if (!options?.passcode || !(await verifyPassword(room.passcodeHash, options.passcode))) {
+            throw new ForbiddenError('Valid room passcode is required');
           }
         }
       }

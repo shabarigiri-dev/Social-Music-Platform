@@ -3,7 +3,7 @@ import path from 'node:path';
 import cors from 'cors';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
-import { env } from './config/env';
+import { env, parseCorsOrigins } from './config/env';
 import { requestIdMiddleware } from './common/middleware/requestId';
 import { centralErrorHandler, notFoundHandler } from './common/middleware/errorHandler';
 import { createEphemeralStore, type IEphemeralStore } from './common/storage/ephemeralStore';
@@ -69,7 +69,7 @@ export function createApp(): AppBundle {
   );
   app.use(
     cors({
-      origin: env.CORS_ORIGIN.split(',').map((s) => s.trim()),
+      origin: parseCorsOrigins(env.CORS_ORIGIN),
       credentials: true,
     }),
   );

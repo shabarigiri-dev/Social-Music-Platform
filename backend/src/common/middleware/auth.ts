@@ -1,7 +1,7 @@
 import type { NextFunction, Response } from 'express';
 import type { GlobalRole } from '@prisma/client';
 import { ForbiddenError, UnauthorizedError } from '../errors/AppError';
-import { verifyAccessToken, type AccessTokenClaims } from '../security/crypto';
+import { isSuspensionActive, verifyAccessToken, type AccessTokenClaims } from '../security/crypto';
 import { databaseBoundary } from '../storage/prismaClient';
 import type { RequestWithId } from './requestId';
 
@@ -31,11 +31,9 @@ export async function requireAuth(
       next(new UnauthorizedError('Account is inactive or unavailable'));
       return;
     }
-    if (account.accountStatus === 'SUSPENDED') {
-      if (account.suspendedUntil && account.suspendedUntil > new Date()) {
-        next(new ForbiddenError('Account is currently suspended'));
-        return;
-      }
+    if (account.accountStatus === 'SUSPENDED' && isSuspensionActive(account.suspendedUntil)) {
+      next(new ForbiddenError('Account is currently suspended'));
+      return;
     }
     req.user = {
       sub: account.id,

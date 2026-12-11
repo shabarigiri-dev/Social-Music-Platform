@@ -2,7 +2,7 @@ import type { NextFunction, Request, Response } from 'express';
 import type { AuthService } from './auth.service';
 import type { AuthenticatedRequest } from '../../common/middleware/auth';
 import { ForbiddenError } from '../../common/errors/AppError';
-import { env } from '../../config/env';
+import { env, parseCorsOrigins } from '../../config/env';
 
 const REFRESH_COOKIE_NAME = 'smp_refresh_token';
 
@@ -36,7 +36,7 @@ function assertCsrfCheck(req: Request): void {
   }
   const origin = req.header('origin');
   if (origin) {
-    const allowedOrigins = env.CORS_ORIGIN.split(',').map((s) => s.trim());
+    const allowedOrigins = parseCorsOrigins(env.CORS_ORIGIN);
     if (!allowedOrigins.includes(origin)) {
       throw new ForbiddenError('Request origin is not permitted');
     }

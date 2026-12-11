@@ -1187,7 +1187,13 @@ export function SettingsPage() {
           <span>Your email address is not yet verified. Friend requests and hosting require verification.</span>
           <button
             type="button"
-            onClick={() => apiRequest('/auth/verify-email/resend', { method: 'POST' }).then(() => pushToast('info', 'Verification email sent'))}
+            onClick={() =>
+              void apiRequest('/auth/verify-email/resend', { method: 'POST' })
+                .then(() => pushToast('info', 'Verification email sent'))
+                .catch((err) =>
+                  pushToast('error', err instanceof ApiError ? err.message : 'Unable to resend verification email.'),
+                )
+            }
             className="rounded-lg bg-amber-500 px-3 py-1.5 font-semibold text-slate-950"
           >
             Resend Email

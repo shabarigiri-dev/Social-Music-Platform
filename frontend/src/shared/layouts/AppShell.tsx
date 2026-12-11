@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   Bell,
@@ -29,7 +29,32 @@ export function AppShell() {
   const stopPlayer = usePlayerStore((s) => s.stop);
   const [searchTerm, setSearchTerm] = useState('');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const mobileTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const mobileCloseRef = useRef<HTMLButtonElement | null>(null);
+  const wasMobileOpenRef = useRef(false);
   const navigate = useNavigate();
+
+  useEffect(() => {
+    if (mobileNavOpen) {
+      wasMobileOpenRef.current = true;
+      const frame = window.setTimeout(() => mobileCloseRef.current?.focus(), 0);
+      const onKeyDown = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') {
+          setMobileNavOpen(false);
+        }
+      };
+      window.addEventListener('keydown', onKeyDown);
+      return () => {
+        window.clearTimeout(frame);
+        window.removeEventListener('keydown', onKeyDown);
+      };
+    }
+    if (wasMobileOpenRef.current) {
+      wasMobileOpenRef.current = false;
+      mobileTriggerRef.current?.focus();
+    }
+    return undefined;
+  }, [mobileNavOpen]);
 
   const handleLogout = async () => {
     try {
@@ -175,8 +200,11 @@ export function AppShell() {
           >
             <div className="flex items-center gap-3">
               <button
+                ref={mobileTriggerRef}
                 type="button"
                 aria-label="Open menu"
+                aria-expanded={mobileNavOpen}
+                aria-controls="mobile-nav-drawer"
                 onClick={() => setMobileNavOpen(true)}
                 className="rounded-lg p-2 text-slate-400 hover:bg-slate-800 lg:hidden"
               >
@@ -242,16 +270,22 @@ export function AppShell() {
 
       {/* Mobile Drawer */}
       {mobileNavOpen && (
-        <div className="fixed inset-0 z-50 flex lg:hidden">
-          <div className="fixed inset-0 bg-black/60" onClick={() => setMobileNavOpen(false)} />
+        <div
+          id="mobile-nav-drawer"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Mobile navigation"
+          className="fixed inset-0 z-50 flex lg:hidden"
+        >
+          <div className="fixed inset-0 bg-black/60" aria-hidden="true" onClick={() => setMobileNavOpen(false)} />
           <div className="relative z-10 flex w-72 flex-col bg-slate-900 p-4 text-slate-100">
             <div className="mb-4 flex items-center justify-between">
               <span className="font-bold">SoundSync</span>
-              <button type="button" aria-label="Close menu" onClick={() => setMobileNavOpen(false)}>
+              <button ref={mobileCloseRef} type="button" aria-label="Close menu" onClick={() => setMobileNavOpen(false)}>
                 <X className="h-5 w-5" />
               </button>
             </div>
-            <nav className="flex-1 space-y-1">
+            <nav aria-label="Mobile menu" className="flex-1 space-y-1">
               {navItems.map((item) => {
                 const Icon = item.icon;
                 return (

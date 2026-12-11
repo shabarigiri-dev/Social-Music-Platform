@@ -40,3 +40,17 @@ if (!parsed.success) {
 }
 
 export const env = parsed.data;
+
+/**
+ * Normalize a configured CORS origin by trimming whitespace and stripping trailing slashes.
+ */
+export function normalizeCorsOrigin(origin: string): string {
+  return origin.trim().replace(/\/+$/, '');
+}
+
+/**
+ * Parse a comma-separated CORS_ORIGIN setting into normalized, non-empty origin strings.
+ */
+export function parseCorsOrigins(rawOrigins: string): string[] {
+  return rawOrigins.split(',').map(normalizeCorsOrigin).filter(Boolean);
+}

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { normalizeCorsOrigin, parseCorsOrigins } from '../src/config/env';
 import { InMemoryEphemeralStore } from '../src/common/storage/ephemeralStore';
 import { detectImageExtension } from '../src/integrations/mediaStorage/storageAdapter';
 import { sanitizeUserText, screenChatMessage } from '../src/integrations/moderation/contentFilter';
@@ -36,5 +37,15 @@ describe('Unit Checks — Ephemeral Store, Magic Bytes, Text Screening & Provide
 
     expect(() => validateWatchTogetherMediaUrl('https://open.spotify.com/track/123')).toThrow();
     expect(() => validateWatchTogetherMediaUrl('file:///etc/passwd')).toThrow();
+  });
+
+  it('normalizes CORS origins by trimming whitespace, removing trailing slashes, and splitting comma lists', () => {
+    expect(normalizeCorsOrigin('  https://soundsync-rooms.onrender.com/  ')).toBe(
+      'https://soundsync-rooms.onrender.com',
+    );
+    expect(normalizeCorsOrigin('http://localhost:5173///')).toBe('http://localhost:5173');
+    expect(
+      parseCorsOrigins('  http://localhost:5173/ , , https://soundsync-rooms.onrender.com///  '),
+    ).toEqual(['http://localhost:5173', 'https://soundsync-rooms.onrender.com']);
   });
 });

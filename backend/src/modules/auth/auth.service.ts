@@ -13,6 +13,7 @@ import {
   encryptSecret,
   generateOpaqueToken,
   generateTotpSecretBase32,
+  isSuspensionActive,
   sha256Hex,
   signAccessToken,
   verifyTotpCode,
@@ -238,9 +239,11 @@ export class AuthService {
       throw new ForbiddenError('This account has been permanently suspended');
     }
     if (account.accountStatus === 'SUSPENDED') {
-      if (account.suspendedUntil && account.suspendedUntil > new Date()) {
+      if (isSuspensionActive(account.suspendedUntil)) {
         throw new ForbiddenError(
-          `Account suspended until ${account.suspendedUntil.toISOString()}`,
+          account.suspendedUntil
+            ? `Account suspended until ${account.suspendedUntil.toISOString()}`
+            : 'Account is currently suspended',
         );
       }
       await prisma.account.update({
