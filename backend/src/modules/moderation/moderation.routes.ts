@@ -1,7 +1,12 @@
 import { Router, type NextFunction, type Response } from 'express';
 import { z } from 'zod';
 import { databaseBoundary } from '../../common/storage/prismaClient';
-import { requireAuth, requireRole, type AuthenticatedRequest } from '../../common/middleware/auth';
+import {
+  invalidateAuthAccountCache,
+  requireAuth,
+  requireRole,
+  type AuthenticatedRequest,
+} from '../../common/middleware/auth';
 import { mutationRateLimiter } from '../../common/middleware/rateLimiter';
 import { validateBody } from '../../common/middleware/validate';
 import { ConflictError, NotFoundError } from '../../common/errors/AppError';
@@ -181,7 +186,10 @@ export function createModerationRouters(): { moderationRouter: Router; adminRout
         });
 
         if (targetUserId && (actionType === 'SUSPEND' || actionType === 'BAN')) {
+          invalidateAuthAccountCache(targetUserId);
           eventBus.emit('moderation.user_suspended', { userId: targetUserId, reason });
+        } else if (targetUserId && actionType === 'LIFT_SUSPENSION') {
+          invalidateAuthAccountCache(targetUserId);
         }
         if (targetRoomId && actionType === 'FORCE_CLOSE_ROOM') {
           eventBus.emit('moderation.room_force_closed', { roomId: targetRoomId, reason });
@@ -206,6 +214,7 @@ export function createModerationRouters(): { moderationRouter: Router; adminRout
           where: { id: userId },
           data: { accountStatus: 'ACTIVE', suspendedUntil: null },
         });
+        invalidateAuthAccountCache(userId);
         await prisma.auditLogEntry.create({
           data: {
             actorId: req.user!.sub,

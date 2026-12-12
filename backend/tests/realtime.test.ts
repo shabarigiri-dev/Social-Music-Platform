@@ -228,6 +228,86 @@ describe('Real-Time Socket.IO Room Sync & Chat Security', () => {
     });
     expect(ytSeekAck.ok).toBe(true);
     expect(ytSeekAck.data?.basePositionMs).toBe(42_000);
+
+    // Multi-sample NTP clock ping telemetry
+    const pingAck = await new Promise<{ ok: boolean; data?: { clientSentAt: number; seq: number; serverTimeMs: number } }>(
+      (resolve) => {
+        guestSocket!.emit('sync:ping', { clientSentAt: Date.now(), seq: 7 }, resolve);
+      },
+    );
+    expect(pingAck.ok).toBe(true);
+    expect(pingAck.data?.seq).toBe(7);
+    expect(typeof pingAck.data?.serverTimeMs).toBe('number');
+
+    // Scheduled future playback, idempotent commandId deduplication, stale expectedSequenceId, NEXT & reconnect resync
+    const seqBefore = (await new Promise<{ data?: { sequenceId: number } }>((resolve) => {
+      hostSocket!.emit('sync:command', { roomId, action: 'PAUSE', commandId: 'pause-dedup-1', leadMs: 0 }, resolve);
+    })).data!.sequenceId;
+
+    const dupPause = await new Promise<{ ok: boolean; data?: { sequenceId: number } }>((resolve) => {
+      hostSocket!.emit('sync:command', { roomId, action: 'PAUSE', commandId: 'pause-dedup-1', leadMs: 0 }, resolve);
+    });
+    expect(dupPause.ok).toBe(true);
+    expect(dupPause.data?.sequenceId).toBe(seqBefore);
+
+    const staleReject = await new Promise<{ ok: boolean; code?: string }>((resolve) => {
+      hostSocket!.emit(
+        'sync:command',
+        { roomId, action: 'PLAY', expectedSequenceId: Math.max(0, seqBefore - 1), leadMs: 180 },
+        resolve,
+      );
+    });
+    expect(staleReject.ok).toBe(false);
+    expect(staleReject.code).toBe('SYNC_ERROR');
+
+    const scheduledPlayPromise = new Promise<{
+      status: string;
+      sequenceId: number;
+      scheduledAtServerMs?: number;
+      serverTimestampMs: number;
+    }>((resolve) => {
+      guestSocket!.once('sync:state', resolve);
+    });
+    const scheduledAck = await new Promise<{ ok: boolean; data?: { scheduledAtServerMs?: number; serverTimestampMs: number } }>(
+      (resolve) => {
+        hostSocket!.emit('sync:command', { roomId, action: 'PLAY', leadMs: 180, commandId: 'sched-play-1' }, resolve);
+      },
+    );
+    expect(scheduledAck.ok).toBe(true);
+    expect((scheduledAck.data?.scheduledAtServerMs ?? 0) >= scheduledAck.data!.serverTimestampMs).toBe(true);
+    const guestSched = await scheduledPlayPromise;
+    expect(guestSched.status).toBe('PLAYING');
+
+    // Queue another item and verify NEXT transitions cleanly across both sockets
+    await new Promise<{ ok: boolean }>((resolve) => {
+      hostSocket!.emit('queue:add', { roomId, mediaRefId: seededTrackId }, resolve);
+    });
+    const nextStatePromise = new Promise<{ epoch: number; mediaRef?: { id: string } }>((resolve) => {
+      guestSocket!.once('sync:state', resolve);
+    });
+    const nextAck = await new Promise<{ ok: boolean }>((resolve) => {
+      hostSocket!.emit('sync:command', { roomId, action: 'NEXT', commandId: 'next-dedup-1', leadMs: 0 }, resolve);
+    });
+    expect(nextAck.ok).toBe(true);
+    const nextState = await nextStatePromise;
+    expect(nextState.mediaRef?.id).toBe(seededTrackId);
+
+    // Reconnection recovery pulls latest authoritative snapshot without duplicating join chat messages
+    guestSocket!.disconnect();
+    const reconnectedGuest = await connectRealtimeClient(port, guestToken);
+    try {
+      const resyncAck = await new Promise<{
+        ok: boolean;
+        data?: { playbackState: { sequenceId: number; mediaRef?: { id: string } }; queueItems: unknown[] };
+      }>((resolve) => {
+        reconnectedGuest.emit('sync:request_state', { roomId }, resolve);
+      });
+      expect(resyncAck.ok).toBe(true);
+      expect(resyncAck.data?.playbackState.mediaRef?.id).toBe(seededTrackId);
+      expect(Array.isArray(resyncAck.data?.queueItems)).toBe(true);
+    } finally {
+      reconnectedGuest.disconnect();
+    }
   });
 
   it('normalizes CORS_ORIGIN whitespace and trailing slashes for Socket.IO handshakes while enforcing exact matching', async () => {

@@ -27,7 +27,11 @@ const syncCommandSchema = z.object({
   roomId: z.string().uuid(),
   action: z.enum(['PLAY', 'PAUSE', 'SEEK', 'LOAD_ITEM', 'NEXT']),
   positionMs: z.number().min(0).optional(),
+  queueItemId: z.string().uuid().optional(),
   mediaRefId: z.string().uuid().optional(),
+  commandId: z.string().min(4).max(80).optional(),
+  leadMs: z.number().int().min(0).max(1000).optional(),
+  expectedSequenceId: z.number().int().min(0).optional(),
 });
 
 const chatSendSchema = z.object({
@@ -67,6 +71,7 @@ export function createRealtimeGateway(
 
   const ns = io.of('/realtime');
   const hostGraceTimers = new Map<string, NodeJS.Timeout>();
+  const listenerGraceTimers = new Map<string, NodeJS.Timeout>();
 
   // Handshake JWT Auth Guard (NFR-SEC-003, NFR-SEC-004)
   ns.use(async (socket, next) => {
@@ -184,11 +189,44 @@ export function createRealtimeGateway(
     void socket.join(`user:${userId}`);
     socket.emit('system:connected', { status: 'ready', userId, username });
 
-    socket.on('sync:ping', (payload: { clientSentAt?: number }, ack) => {
+    socket.on('sync:ping', (payload: { clientSentAt?: number; seq?: number }, ack) => {
       const serverTimeMs = Date.now();
-      const pong = { clientSentAt: payload?.clientSentAt ?? serverTimeMs, serverTimeMs };
+      const pong = {
+        clientSentAt: payload?.clientSentAt ?? serverTimeMs,
+        seq: payload?.seq ?? 0,
+        serverReceivedAtMs: serverTimeMs,
+        serverTimeMs,
+      };
       socket.emit('sync:pong', pong);
       replyAck(ack, { ok: true, data: pong });
+    });
+
+    socket.on('sync:request_state', async (raw, ack) => {
+      try {
+        const { roomId } = roomIdOnlySchema.parse(raw);
+        const listenerGraceKey = `${roomId}:${userId}`;
+        const existingListenerTimer = listenerGraceTimers.get(listenerGraceKey);
+        if (existingListenerTimer) {
+          clearTimeout(existingListenerTimer);
+          listenerGraceTimers.delete(listenerGraceKey);
+        }
+        const hostTimer = hostGraceTimers.get(roomId);
+        if (hostTimer) {
+          const snapshotCheck = await deps.roomsService.getAuthoritativeSyncSnapshot(roomId, userId);
+          if (snapshotCheck.hostId === userId) {
+            clearTimeout(hostTimer);
+            hostGraceTimers.delete(roomId);
+          }
+        }
+        await socket.join(`room:${roomId}`);
+        socket.data.activeRoomId = roomId;
+        const snapshot = await deps.roomsService.getAuthoritativeSyncSnapshot(roomId, userId);
+        socket.emit('sync:state', snapshot.playbackState);
+        replyAck(ack, { ok: true, data: snapshot });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Unable to fetch room sync state';
+        replyAck(ack, { ok: false, code: 'SYNC_STATE_ERROR', message: msg });
+      }
     });
 
     socket.on('room:join', async (raw, ack) => {
@@ -199,7 +237,13 @@ export function createRealtimeGateway(
           passcode: parsed.passcode,
         });
 
-        // Cancel host grace timer if returning host
+        // Cancel host/listener reconnect grace timers if returning cleanly
+        const listenerGraceKey = `${parsed.roomId}:${userId}`;
+        const existingListenerTimer = listenerGraceTimers.get(listenerGraceKey);
+        if (existingListenerTimer) {
+          clearTimeout(existingListenerTimer);
+          listenerGraceTimers.delete(listenerGraceKey);
+        }
         if (joined.details.hostId === userId) {
           const existingTimer = hostGraceTimers.get(parsed.roomId);
           if (existingTimer) {
@@ -245,6 +289,12 @@ export function createRealtimeGateway(
     socket.on('room:leave', async (raw, ack) => {
       try {
         const { roomId } = roomIdOnlySchema.parse(raw);
+        const listenerGraceKey = `${roomId}:${userId}`;
+        const pendingTimer = listenerGraceTimers.get(listenerGraceKey);
+        if (pendingTimer) {
+          clearTimeout(pendingTimer);
+          listenerGraceTimers.delete(listenerGraceKey);
+        }
         await deps.roomsService.leaveRoom(roomId, userId);
         await socket.leave(`room:${roomId}`);
         if (socket.data.activeRoomId === roomId) {
@@ -279,16 +329,23 @@ export function createRealtimeGateway(
         const state = await deps.roomsService.applyPlaybackCommand(cmd.roomId, userId, {
           action: cmd.action,
           positionMs: cmd.positionMs,
+          queueItemId: cmd.queueItemId,
           mediaRefId: cmd.mediaRefId,
+          commandId: cmd.commandId,
+          leadMs: cmd.leadMs,
+          expectedSequenceId: cmd.expectedSequenceId,
         });
-        ns.to(`room:${cmd.roomId}`).emit('sync:state', {
+        const serverNowMs = Date.now();
+        const enriched = {
           ...state,
           expectedPositionMs: deps.roomsService.computeExpectedPositionMs(state),
-        });
+          serverNowMs,
+        };
+        ns.to(`room:${cmd.roomId}`).emit('sync:state', enriched);
         if (cmd.action === 'NEXT' || cmd.action === 'LOAD_ITEM') {
           await broadcastRoomUpdated(cmd.roomId);
         }
-        replyAck(ack, { ok: true, data: state });
+        replyAck(ack, { ok: true, data: enriched });
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Playback command failed';
         socket.emit('room:error', { message: msg });
@@ -433,8 +490,16 @@ export function createRealtimeGateway(
               hostGraceTimers.set(activeRoomId, timer);
             }
           } else {
-            await deps.roomsService.leaveRoom(activeRoomId, userId);
-            await broadcastRoomUpdated(activeRoomId);
+            // Brief 15s reconnect grace window so transient network drops recover via sync:request_state cleanly
+            const listenerGraceKey = `${activeRoomId}:${userId}`;
+            if (!listenerGraceTimers.has(listenerGraceKey)) {
+              const lTimer = setTimeout(() => {
+                listenerGraceTimers.delete(listenerGraceKey);
+                void deps.roomsService.leaveRoom(activeRoomId, userId).then(() => broadcastRoomUpdated(activeRoomId));
+              }, 15_000);
+              lTimer.unref();
+              listenerGraceTimers.set(listenerGraceKey, lTimer);
+            }
           }
         } catch {
           // Non-fatal disconnect handler
@@ -454,6 +519,10 @@ export function createRealtimeGateway(
         clearTimeout(timer);
       }
       hostGraceTimers.clear();
+      for (const timer of listenerGraceTimers.values()) {
+        clearTimeout(timer);
+      }
+      listenerGraceTimers.clear();
       await new Promise<void>((resolve) => {
         io.close(() => resolve());
       });

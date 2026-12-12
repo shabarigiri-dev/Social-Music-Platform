@@ -3,10 +3,73 @@ import type { GlobalRole } from '@prisma/client';
 import { ForbiddenError, UnauthorizedError } from '../errors/AppError';
 import { isSuspensionActive, verifyAccessToken, type AccessTokenClaims } from '../security/crypto';
 import { databaseBoundary } from '../storage/prismaClient';
+import { env } from '../../config/env';
 import type { RequestWithId } from './requestId';
 
 export interface AuthenticatedRequest extends RequestWithId {
   user?: AccessTokenClaims;
+}
+
+interface CachedAuthAccount {
+  id: string;
+  accountStatus: 'ACTIVE' | 'SUSPENDED' | 'BANNED' | 'DELETED';
+  globalRole: GlobalRole;
+  emailVerified: boolean;
+  username: string;
+  suspendedUntil: Date | null;
+  expiresAtMs: number;
+}
+
+const AUTH_CACHE_TTL_MS = 10_000;
+const AUTH_CACHE_MAX = 5_000;
+const authAccountCache = new Map<string, CachedAuthAccount>();
+
+export function invalidateAuthAccountCache(accountId?: string): void {
+  if (!accountId) {
+    authAccountCache.clear();
+    return;
+  }
+  authAccountCache.delete(accountId);
+}
+
+async function resolveAccountForAuth(accountId: string): Promise<Omit<CachedAuthAccount, 'expiresAtMs'> | null> {
+  const useCache = env.NODE_ENV !== 'test';
+  if (useCache) {
+    const cached = authAccountCache.get(accountId);
+    if (cached && cached.expiresAtMs > Date.now()) {
+      return cached;
+    }
+  }
+
+  const prisma = databaseBoundary.getClient();
+  const account = await prisma.account.findUnique({
+    where: { id: accountId },
+    select: {
+      id: true,
+      accountStatus: true,
+      globalRole: true,
+      emailVerified: true,
+      username: true,
+      suspendedUntil: true,
+    },
+  });
+  if (!account) {
+    authAccountCache.delete(accountId);
+    return null;
+  }
+
+  if (useCache) {
+    if (authAccountCache.size >= AUTH_CACHE_MAX) {
+      const oldestKey = authAccountCache.keys().next().value;
+      if (oldestKey) authAccountCache.delete(oldestKey);
+    }
+    authAccountCache.set(accountId, {
+      ...account,
+      expiresAtMs: Date.now() + AUTH_CACHE_TTL_MS,
+    });
+  }
+
+  return account;
 }
 
 export async function requireAuth(
@@ -22,11 +85,7 @@ export async function requireAuth(
     }
     const token = header.slice('Bearer '.length).trim();
     const claims = verifyAccessToken(token);
-    const prisma = databaseBoundary.getClient();
-    const account = await prisma.account.findUnique({
-      where: { id: claims.sub },
-      select: { id: true, accountStatus: true, globalRole: true, emailVerified: true, username: true, suspendedUntil: true },
-    });
+    const account = await resolveAccountForAuth(claims.sub);
     if (!account || account.accountStatus === 'DELETED' || account.accountStatus === 'BANNED') {
       next(new UnauthorizedError('Account is inactive or unavailable'));
       return;

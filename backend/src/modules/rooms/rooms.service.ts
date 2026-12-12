@@ -32,10 +32,15 @@ export interface AuthoritativePlaybackState {
   status: 'PLAYING' | 'PAUSED' | 'ENDED';
   basePositionMs: number;
   serverTimestampMs: number;
+  scheduledAtServerMs?: number;
   playbackRate: number;
+  lastAction?: 'PLAY' | 'PAUSE' | 'SEEK' | 'LOAD_ITEM' | 'NEXT';
+  lastCommandId?: string | null;
 }
 
 const SYNC_PERMITTED_PROVIDERS = new Set(['SAMPLE_CC', 'JAMENDO', 'YOUTUBE']);
+const DEFAULT_SYNC_LEAD_MS = 160;
+const MAX_SYNC_LEAD_MS = 1000;
 
 export class RoomsService {
   constructor(
@@ -51,7 +56,8 @@ export class RoomsService {
     if (state.status !== 'PLAYING') {
       return state.basePositionMs;
     }
-    const elapsed = Math.max(0, Date.now() - state.serverTimestampMs);
+    const effectiveStartMs = Math.max(state.serverTimestampMs, state.scheduledAtServerMs ?? state.serverTimestampMs);
+    const elapsed = Math.max(0, Date.now() - effectiveStartMs);
     const computed = Math.floor(state.basePositionMs + elapsed * state.playbackRate);
     if (state.mediaRef && state.mediaRef.durationMs > 0) {
       return Math.min(computed, state.mediaRef.durationMs);
@@ -64,6 +70,7 @@ export class RoomsService {
     if (raw) {
       return JSON.parse(raw) as AuthoritativePlaybackState;
     }
+    const now = Date.now();
     const initial: AuthoritativePlaybackState = {
       roomId,
       epoch: 1,
@@ -71,8 +78,10 @@ export class RoomsService {
       mediaRef: null,
       status: 'PAUSED',
       basePositionMs: 0,
-      serverTimestampMs: Date.now(),
+      serverTimestampMs: now,
+      scheduledAtServerMs: now,
       playbackRate: 1.0,
+      lastCommandId: null,
     };
     await this.ephemeralStore.set(this.playbackKey(roomId), JSON.stringify(initial));
     return initial;
@@ -200,7 +209,10 @@ export class RoomsService {
     return {
       ...safeRoom,
       hasPasscode: Boolean(_secret),
-      playbackState,
+      playbackState: {
+        ...playbackState,
+        serverNowMs: Date.now(),
+      },
       expectedPositionMs: this.computeExpectedPositionMs(playbackState),
     };
   }
@@ -486,6 +498,57 @@ export class RoomsService {
     return { removed: true };
   }
 
+  public async getAuthoritativeSyncSnapshot(roomId: string, userId: string) {
+    const prisma = databaseBoundary.getClient();
+    const [room, participant, playbackState] = await Promise.all([
+      prisma.room.findUnique({
+        where: { id: roomId },
+        select: {
+          id: true,
+          status: true,
+          hostId: true,
+          queueItems: {
+            where: { status: { in: ['QUEUED', 'PLAYING'] } },
+            include: { mediaRef: true, addedBy: { select: { id: true, username: true } } },
+            orderBy: { position: 'asc' },
+          },
+          participants: {
+            where: { status: { in: ['ACTIVE', 'PENDING_APPROVAL'] } },
+            include: {
+              account: { select: { id: true, username: true, profile: { select: { displayName: true, avatarUrl: true } } } },
+            },
+            orderBy: { joinedAt: 'asc' },
+          },
+        },
+      }),
+      prisma.roomParticipant.findUnique({
+        where: { roomId_accountId: { roomId, accountId: userId } },
+        select: { status: true, roomRole: true },
+      }),
+      this.getPlaybackState(roomId),
+    ]);
+
+    if (!room || room.status !== 'ACTIVE') {
+      throw new NotFoundError('Active room not found');
+    }
+    if (!participant || participant.status !== 'ACTIVE') {
+      throw new ForbiddenError('Must be an active participant to sync room state');
+    }
+
+    const serverNowMs = Date.now();
+    return {
+      roomRole: participant.roomRole,
+      playbackState: {
+        ...playbackState,
+        expectedPositionMs: this.computeExpectedPositionMs(playbackState),
+        serverNowMs,
+      },
+      queueItems: room.queueItems,
+      participants: room.participants,
+      hostId: room.hostId,
+    };
+  }
+
   public async applyPlaybackCommand(
     roomId: string,
     actorId: string,
@@ -494,12 +557,41 @@ export class RoomsService {
       positionMs?: number;
       queueItemId?: string;
       mediaRefId?: string;
+      commandId?: string;
+      leadMs?: number;
+      expectedSequenceId?: number;
     },
   ): Promise<AuthoritativePlaybackState> {
     await this.assertRoomPrivilege(roomId, actorId, ['HOST', 'CO_HOST']);
+
+    if (command.commandId) {
+      const dedupKey = `room:cmd:${roomId}:${command.commandId}`;
+      const existingRaw = await this.ephemeralStore.get(dedupKey);
+      if (existingRaw) {
+        return JSON.parse(existingRaw) as AuthoritativePlaybackState;
+      }
+    }
+
     const prisma = databaseBoundary.getClient();
     const current = await this.getPlaybackState(roomId);
+    if (command.expectedSequenceId !== undefined && command.expectedSequenceId < current.sequenceId) {
+      throw new ConflictError('Stale playback command rejected; resyncing room state');
+    }
+
     const now = Date.now();
+    const clampedLeadMs =
+      command.leadMs !== undefined
+        ? Math.min(Math.max(0, Math.floor(command.leadMs)), MAX_SYNC_LEAD_MS)
+        : DEFAULT_SYNC_LEAD_MS;
+
+    const persistAndReturn = async (state: AuthoritativePlaybackState): Promise<AuthoritativePlaybackState> => {
+      await this.savePlaybackState(state);
+      if (command.commandId) {
+        await this.ephemeralStore.set(`room:cmd:${roomId}:${command.commandId}`, JSON.stringify(state), 15);
+      }
+      await prisma.room.update({ where: { id: roomId }, data: { lastActivityAt: new Date() } });
+      return state;
+    };
 
     if (command.action === 'LOAD_ITEM' || command.action === 'NEXT') {
       let nextMedia: AuthoritativePlaybackState['mediaRef'] = null;
@@ -527,18 +619,47 @@ export class RoomsService {
             status: 'ENDED',
             basePositionMs: 0,
             serverTimestampMs: now,
+            scheduledAtServerMs: now,
+            lastAction: command.action,
+            lastCommandId: command.commandId ?? null,
           };
-          await this.savePlaybackState(ended);
-          return ended;
+          return persistAndReturn(ended);
         }
         await prisma.roomQueueItem.update({
           where: { id: nextQueued.id },
           data: { status: 'PLAYING' },
         });
         nextMedia = nextQueued.mediaRef;
-      } else if (command.mediaRefId) {
-        const ref = await prisma.mediaReference.findUnique({ where: { id: command.mediaRefId } });
+      } else if (command.queueItemId || command.mediaRefId) {
+        const queuedRow = command.queueItemId
+          ? await prisma.roomQueueItem.findFirst({
+              where: { id: command.queueItemId, roomId },
+              include: { mediaRef: true },
+            })
+          : await prisma.roomQueueItem.findFirst({
+              where: { roomId, mediaRefId: command.mediaRefId, status: 'QUEUED' },
+              include: { mediaRef: true },
+              orderBy: { position: 'asc' },
+            });
+        const ref =
+          queuedRow?.mediaRef ??
+          (command.mediaRefId ? await prisma.mediaReference.findUnique({ where: { id: command.mediaRefId } }) : null);
         if (!ref) throw new NotFoundError('Media reference not found');
+        if (!SYNC_PERMITTED_PROVIDERS.has(ref.provider)) {
+          throw new ForbiddenError(
+            `Synchronized playback is restricted for provider ${ref.provider} without verified commercial/sync licensing (AD-004b)`,
+          );
+        }
+        await prisma.roomQueueItem.updateMany({
+          where: { roomId, status: 'PLAYING' },
+          data: { status: 'PLAYED' },
+        });
+        if (queuedRow) {
+          await prisma.roomQueueItem.update({
+            where: { id: queuedRow.id },
+            data: { status: 'PLAYING' },
+          });
+        }
         nextMedia = ref;
       }
 
@@ -556,11 +677,12 @@ export class RoomsService {
         status: nextMedia ? 'PLAYING' : 'PAUSED',
         basePositionMs: 0,
         serverTimestampMs: now,
+        scheduledAtServerMs: nextMedia ? now + clampedLeadMs : now,
         playbackRate: 1.0,
+        lastAction: command.action,
+        lastCommandId: command.commandId ?? null,
       };
-      await this.savePlaybackState(loaded);
-      await prisma.room.update({ where: { id: roomId }, data: { lastActivityAt: new Date() } });
-      return loaded;
+      return persistAndReturn(loaded);
     }
 
     if (current.mediaRef && !SYNC_PERMITTED_PROVIDERS.has(current.mediaRef.provider)) {
@@ -570,22 +692,29 @@ export class RoomsService {
     }
 
     const currentExpected = this.computeExpectedPositionMs(current);
+    const targetStatus =
+      command.action === 'PLAY'
+        ? 'PLAYING'
+        : command.action === 'PAUSE'
+          ? 'PAUSED'
+          : current.status;
+    let nextPosMs = command.positionMs !== undefined ? Math.max(0, Math.floor(command.positionMs)) : currentExpected;
+    if (current.mediaRef && current.mediaRef.durationMs > 0) {
+      nextPosMs = Math.min(nextPosMs, current.mediaRef.durationMs);
+    }
+
     const nextState: AuthoritativePlaybackState = {
       ...current,
       sequenceId: current.sequenceId + 1,
       serverTimestampMs: now,
-      basePositionMs: command.positionMs !== undefined ? Math.max(0, command.positionMs) : currentExpected,
-      status:
-        command.action === 'PLAY'
-          ? 'PLAYING'
-          : command.action === 'PAUSE'
-            ? 'PAUSED'
-            : current.status,
+      scheduledAtServerMs: targetStatus === 'PLAYING' ? now + clampedLeadMs : now,
+      basePositionMs: nextPosMs,
+      status: targetStatus,
+      lastAction: command.action,
+      lastCommandId: command.commandId ?? null,
     };
 
-    await this.savePlaybackState(nextState);
-    await prisma.room.update({ where: { id: roomId }, data: { lastActivityAt: new Date() } });
-    return nextState;
+    return persistAndReturn(nextState);
   }
 
   public async kickParticipant(roomId: string, actorId: string, targetUserId: string) {

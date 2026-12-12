@@ -127,9 +127,9 @@ export function ProfileViewPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4 rounded-3xl border border-slate-800 bg-slate-900/70 p-6">
+      <div className="ss-hero-panel flex flex-wrap items-start justify-between gap-4 p-5 sm:p-6">
         <div className="flex items-center gap-4">
-          <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full bg-indigo-500/20 text-2xl font-bold text-indigo-300">
+          <div className="ss-avatar h-20 w-20 shrink-0 text-2xl">
             {profile.avatarUrl ? (
               <img src={resolveBackendAssetUrl(profile.avatarUrl) ?? ''} alt={profile.displayName} className="h-full w-full object-cover" />
             ) : (
@@ -138,12 +138,12 @@ export function ProfileViewPage() {
           </div>
           <div>
             <h1 className="text-2xl font-bold">{profile.displayName}</h1>
-            <p className="text-sm text-slate-400">@{profile.username}</p>
-            {profile.bio && <p className="mt-2 max-w-xl text-sm text-slate-300">{profile.bio}</p>}
+            <p className="text-sm text-[var(--color-muted)]">@{profile.username}</p>
+            {profile.bio && <p className="mt-2 max-w-xl text-sm text-[var(--color-muted)]">{profile.bio}</p>}
             {profile.favoriteGenres && profile.favoriteGenres.length > 0 && (
-              <div className="mt-2 flex flex-wrap gap-1.5">
+              <div className="mt-2.5 flex flex-wrap gap-1.5">
                 {profile.favoriteGenres.map((g) => (
-                  <span key={g} className="rounded-full bg-indigo-500/15 px-2.5 py-0.5 text-xs text-indigo-300">
+                  <span key={g} className="ss-badge">
                     {g}
                   </span>
                 ))}
@@ -156,7 +156,7 @@ export function ProfileViewPage() {
           {isMe ? (
             <Link
               to="/profile/edit"
-              className="rounded-xl bg-indigo-500 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-400"
+              className="ss-btn ss-btn-primary text-xs"
             >
               Edit Profile &amp; Preferences
             </Link>
@@ -166,7 +166,7 @@ export function ProfileViewPage() {
                 <button
                   type="button"
                   onClick={sendFriendRequest}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-500 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-400"
+                  className="ss-btn ss-btn-primary text-xs"
                 >
                   <UserPlus className="h-4 w-4" /> Add Friend
                 </button>
@@ -174,14 +174,14 @@ export function ProfileViewPage() {
               <button
                 type="button"
                 onClick={blockUser}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 px-3.5 py-2 text-xs font-semibold text-slate-300 hover:bg-slate-800"
+                className="ss-btn ss-btn-secondary text-xs"
               >
                 <Ban className="h-4 w-4" /> Block
               </button>
               <button
                 type="button"
                 onClick={() => setReportOpen(!reportOpen)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 px-3.5 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-500/15"
+                className="ss-btn ss-btn-danger text-xs"
               >
                 <Flag className="h-4 w-4" /> Report
               </button>
@@ -191,28 +191,28 @@ export function ProfileViewPage() {
       </div>
 
       {reportOpen && (
-        <form onSubmit={submitReport} className="rounded-2xl border border-rose-500/30 bg-slate-900 p-4 space-y-3">
-          <h2 className="text-sm font-bold text-rose-200">Report @{profile.username}</h2>
+        <form onSubmit={submitReport} className="ss-danger-zone space-y-3 p-4 sm:p-5">
+          <h2 className="text-sm font-bold text-[var(--color-danger)]">Report @{profile.username}</h2>
           <input
             type="text"
             required
             value={reportReason}
             onChange={(e) => setReportReason(e.target.value)}
-            className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+            className="ss-input"
             placeholder="Reason"
           />
           <textarea
             value={reportDetails}
             onChange={(e) => setReportDetails(e.target.value)}
             rows={2}
-            className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+            className="ss-textarea"
             placeholder="Additional details (optional)"
           />
           <div className="flex justify-end gap-2">
-            <button type="button" onClick={() => setReportOpen(false)} className="rounded-lg px-3 py-1.5 text-xs text-slate-400">
+            <button type="button" onClick={() => setReportOpen(false)} className="ss-btn ss-btn-ghost text-xs">
               Cancel
             </button>
-            <button type="submit" className="rounded-lg bg-rose-500 px-4 py-1.5 text-xs font-semibold text-white">
+            <button type="submit" className="ss-btn ss-btn-danger text-xs font-bold">
               Submit Report
             </button>
           </div>
@@ -220,9 +220,9 @@ export function ProfileViewPage() {
       )}
 
       {profile.currentActivity && (
-        <div className="flex items-center justify-between rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-5 py-3.5 text-sm">
-          <div className="flex items-center gap-2.5 text-emerald-200">
-            <Radio className="h-4 w-4 text-emerald-400" />
+        <div className="ss-surface flex flex-wrap items-center justify-between gap-3 border-[rgba(34,197,94,0.35)] bg-[rgba(34,197,94,0.08)] px-5 py-3.5 text-sm">
+          <div className="flex items-center gap-2.5 text-[var(--color-success)]">
+            <Radio className="h-4 w-4" />
             <span>
               <strong>{profile.currentActivity.status}</strong>
               {profile.currentActivity.roomTitle ? ` — ${profile.currentActivity.roomTitle}` : ''}
@@ -231,7 +231,7 @@ export function ProfileViewPage() {
           {profile.currentActivity.inviteCode && (
             <Link
               to={`/rooms/join/${profile.currentActivity.inviteCode}`}
-              className="rounded-xl bg-emerald-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
+              className="ss-btn ss-btn-primary text-xs"
             >
               Join Room
             </Link>
@@ -255,10 +255,10 @@ export function ProfileViewPage() {
                 <Link
                   key={p.id}
                   to={`/playlists/${p.id}`}
-                  className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 hover:border-indigo-500/40"
+                  className="ss-card-interactive p-4"
                 >
                   <p className="truncate font-semibold">{p.title}</p>
-                  <p className="mt-1 text-xs text-slate-400">
+                  <p className="mt-1 text-xs text-[var(--color-muted)]">
                     {p.visibility} • {p._count?.items ?? 0} tracks • {p._count?.likes ?? 0} likes
                   </p>
                 </Link>
@@ -278,15 +278,15 @@ export function ProfileViewPage() {
               {history.slice(0, 12).map((entry) => (
                 <div
                   key={entry.id}
-                  className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-900/50 px-4 py-2.5 text-sm"
+                  className="ss-subcard ss-subcard-hover flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-sm"
                 >
                   <div>
-                    <Link to={`/tracks/${entry.mediaRef.id}`} className="font-medium hover:text-indigo-300">
+                    <Link to={`/tracks/${entry.mediaRef.id}`} className="font-medium hover:text-[var(--color-secondary)]">
                       {entry.mediaRef.title}
                     </Link>
-                    <span className="ml-2 text-xs text-slate-400">by {entry.mediaRef.artistName}</span>
+                    <span className="ml-2 text-xs text-[var(--color-muted)]">by {entry.mediaRef.artistName}</span>
                   </div>
-                  <span className="text-xs text-slate-500">{new Date(entry.playedAt).toLocaleString()}</span>
+                  <span className="text-xs text-[var(--color-muted)]">{new Date(entry.playedAt).toLocaleString()}</span>
                 </div>
               ))}
             </div>
@@ -421,17 +421,17 @@ export function EditProfilePage() {
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-2xl font-bold">Edit Profile &amp; Playback Preferences</h1>
         {user && (
-          <Link to={`/profile/${user.username}`} className="text-xs font-medium text-indigo-400 hover:underline">
+          <Link to={`/profile/${user.username}`} className="text-xs font-semibold text-[var(--color-secondary)] hover:underline">
             View Public Profile →
           </Link>
         )}
       </div>
 
-      <div className="flex items-center gap-4 rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
-        <div className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-full bg-indigo-500/20 text-xl font-bold text-indigo-300">
+      <div className="ss-surface flex flex-wrap items-center gap-4 p-5">
+        <div className="ss-avatar h-16 w-16 text-xl">
           {user?.avatarUrl ? (
             <img src={resolveBackendAssetUrl(user.avatarUrl) ?? ''} alt={user.displayName} className="h-full w-full object-cover" />
           ) : (
@@ -439,17 +439,17 @@ export function EditProfilePage() {
           )}
         </div>
         <div>
-          <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-semibold hover:bg-slate-700">
+          <label className="ss-btn ss-btn-secondary cursor-pointer text-xs">
             <ImagePlus className="h-4 w-4" /> Upload New Avatar (PNG/JPEG/WebP, max 2MB)
             <input type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={handleAvatarUpload} />
           </label>
         </div>
       </div>
 
-      <form onSubmit={handleSave} className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900/60 p-6">
+      <form onSubmit={handleSave} className="ss-surface space-y-4 p-6">
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
-            <label htmlFor="prof-display" className="block text-xs font-medium text-slate-300">
+            <label htmlFor="prof-display" className="block text-xs font-medium text-[var(--color-muted)]">
               Display name
             </label>
             <input
@@ -458,11 +458,11 @@ export function EditProfilePage() {
               required
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white"
+              className="ss-input mt-1"
             />
           </div>
           <div>
-            <label htmlFor="prof-username" className="block text-xs font-medium text-slate-300">
+            <label htmlFor="prof-username" className="block text-xs font-medium text-[var(--color-muted)]">
               Username handle
             </label>
             <input
@@ -471,13 +471,13 @@ export function EditProfilePage() {
               required
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white"
+              className="ss-input mt-1"
             />
           </div>
         </div>
 
         <div>
-          <label htmlFor="prof-bio" className="block text-xs font-medium text-slate-300">
+          <label htmlFor="prof-bio" className="block text-xs font-medium text-[var(--color-muted)]">
             Bio
           </label>
           <textarea
@@ -486,12 +486,12 @@ export function EditProfilePage() {
             maxLength={400}
             value={bio}
             onChange={(e) => setBio(e.target.value)}
-            className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white"
+            className="ss-textarea mt-1"
           />
         </div>
 
         <div>
-          <label htmlFor="prof-genres" className="block text-xs font-medium text-slate-300">
+          <label htmlFor="prof-genres" className="block text-xs font-medium text-[var(--color-muted)]">
             Favorite genres (comma separated)
           </label>
           <input
@@ -500,19 +500,19 @@ export function EditProfilePage() {
             value={genresText}
             onChange={(e) => setGenresText(e.target.value)}
             placeholder="Synthwave, Ambient, Acoustic"
-            className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white"
+            className="ss-input mt-1"
           />
         </div>
 
         <div>
-          <label htmlFor="prof-pin" className="block text-xs font-medium text-slate-300">
+          <label htmlFor="prof-pin" className="block text-xs font-medium text-[var(--color-muted)]">
             Pinned Featured Playlist (FR-PROF-003)
           </label>
           <select
             id="prof-pin"
             value={pinnedPlaylistId}
             onChange={(e) => setPinnedPlaylistId(e.target.value)}
-            className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+            className="ss-select mt-1"
           >
             <option value="">None pinned</option>
             {myPlaylists.map((pl) => (
@@ -523,43 +523,44 @@ export function EditProfilePage() {
           </select>
         </div>
 
-        <div className="grid gap-4 border-t border-slate-800 pt-4 sm:grid-cols-2">
+        <div className="grid gap-4 border-t border-[var(--color-border)] pt-4 sm:grid-cols-2">
           <div>
-            <label className="block text-xs font-medium text-slate-300">Theme</label>
+            <label className="block text-xs font-medium text-[var(--color-muted)]">Theme</label>
             <select
               value={theme}
               onChange={(e) => setTheme(e.target.value as 'DARK' | 'LIGHT')}
-              className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+              className="ss-select mt-1"
             >
               <option value="DARK">Dark Studio</option>
               <option value="LIGHT">Light Mode</option>
             </select>
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-300">Default Volume ({defaultVolume}%)</label>
+            <label className="block text-xs font-medium text-[var(--color-muted)]">Default Volume ({defaultVolume}%)</label>
             <input
               type="range"
               min={0}
               max={100}
               value={defaultVolume}
               onChange={(e) => setDefaultVolume(Number(e.target.value))}
-              className="mt-3 w-full accent-indigo-500"
+              className="ss-range mt-3 w-full"
             />
           </div>
         </div>
 
-        <div className="space-y-2 text-xs text-slate-300">
+        <div className="space-y-2 text-xs text-[var(--color-muted)]">
           <label className="flex items-center gap-2">
-            <input type="checkbox" checked={captionsEnabled} onChange={(e) => setCaptionsEnabled(e.target.checked)} />
+            <input type="checkbox" className="ss-checkbox" checked={captionsEnabled} onChange={(e) => setCaptionsEnabled(e.target.checked)} />
             Prefer captions when available
           </label>
           <label className="flex items-center gap-2">
-            <input type="checkbox" checked={reducedMotion} onChange={(e) => setReducedMotion(e.target.checked)} />
+            <input type="checkbox" className="ss-checkbox" checked={reducedMotion} onChange={(e) => setReducedMotion(e.target.checked)} />
             Reduced motion animations
           </label>
           <label className="flex items-center gap-2">
             <input
               type="checkbox"
+              className="ss-checkbox"
               checked={hideFloatingReactions}
               onChange={(e) => setHideFloatingReactions(e.target.checked)}
             />
@@ -571,14 +572,14 @@ export function EditProfilePage() {
           <button
             type="button"
             onClick={clearListeningHistory}
-            className="rounded-xl border border-rose-500/40 px-3.5 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-500/10"
+            className="ss-btn ss-btn-danger text-xs"
           >
             Clear Listening History
           </button>
           <button
             type="submit"
             disabled={saving}
-            className="rounded-xl bg-indigo-500 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-400 disabled:opacity-50"
+            className="ss-btn ss-btn-primary px-5 py-2.5 text-sm"
           >
             {saving ? 'Saving...' : 'Save Changes'}
           </button>
@@ -671,40 +672,40 @@ export function FriendsPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="flex items-center gap-2 text-2xl font-bold">
-            <Users className="h-6 w-6 text-indigo-400" /> Friends &amp; Live Presence
+            <Users className="h-6 w-6 text-[var(--color-primary)]" /> Friends &amp; Live Presence
           </h1>
-          <p className="mt-1 text-sm text-slate-400">See who is listening live and manage pending friend requests.</p>
+          <p className="mt-1 text-sm text-[var(--color-muted)]">See who is listening live and manage pending friend requests.</p>
         </div>
-        <Link to="/users" className="rounded-xl bg-indigo-500 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-400">
+        <Link to="/users" className="ss-btn ss-btn-primary text-xs">
           Find People
         </Link>
       </div>
 
       {(incoming.length > 0 || outgoing.length > 0) && (
         <div className="grid gap-4 md:grid-cols-2">
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4">
+          <div className="ss-surface p-4 sm:p-5">
             <h2 className="mb-3 text-sm font-bold">Incoming Requests ({incoming.length})</h2>
             {incoming.length === 0 ? (
-              <p className="text-xs text-slate-400">None waiting right now.</p>
+              <p className="text-xs text-[var(--color-muted)]">None waiting right now.</p>
             ) : (
               <div className="space-y-2">
                 {incoming.map((req) => (
-                  <div key={req.id} className="flex items-center justify-between rounded-xl bg-slate-950/70 px-3 py-2 text-sm">
-                    <Link to={`/profile/${req.sender?.username}`} className="font-medium hover:text-indigo-300">
+                  <div key={req.id} className="ss-subcard flex items-center justify-between gap-2 px-3 py-2 text-sm">
+                    <Link to={`/profile/${req.sender?.username}`} className="truncate font-medium hover:text-[var(--color-secondary)]">
                       {req.sender?.profile?.displayName ?? req.sender?.username}
                     </Link>
                     <div className="flex gap-1.5">
                       <button
                         type="button"
                         onClick={() => actRequest('accept', req.id)}
-                        className="rounded-lg bg-emerald-500/20 px-2.5 py-1 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/30"
+                        className="ss-btn ss-badge-success min-h-7 px-2.5 py-1 text-xs font-semibold"
                       >
                         <Check className="inline h-3.5 w-3.5" /> Accept
                       </button>
                       <button
                         type="button"
                         onClick={() => actRequest('reject', req.id)}
-                        className="rounded-lg bg-rose-500/20 px-2.5 py-1 text-xs font-semibold text-rose-300 hover:bg-rose-500/30"
+                        className="ss-btn ss-btn-danger min-h-7 px-2.5 py-1 text-xs"
                       >
                         <X className="inline h-3.5 w-3.5" />
                       </button>
@@ -715,21 +716,21 @@ export function FriendsPage() {
             )}
           </div>
 
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4">
+          <div className="ss-surface p-4 sm:p-5">
             <h2 className="mb-3 text-sm font-bold">Sent Requests ({outgoing.length})</h2>
             {outgoing.length === 0 ? (
-              <p className="text-xs text-slate-400">No pending outgoing requests.</p>
+              <p className="text-xs text-[var(--color-muted)]">No pending outgoing requests.</p>
             ) : (
               <div className="space-y-2">
                 {outgoing.map((req) => (
-                  <div key={req.id} className="flex items-center justify-between rounded-xl bg-slate-950/70 px-3 py-2 text-sm">
-                    <Link to={`/profile/${req.recipient?.username}`} className="font-medium hover:text-indigo-300">
+                  <div key={req.id} className="ss-subcard flex items-center justify-between gap-2 px-3 py-2 text-sm">
+                    <Link to={`/profile/${req.recipient?.username}`} className="truncate font-medium hover:text-[var(--color-secondary)]">
                       {req.recipient?.profile?.displayName ?? req.recipient?.username}
                     </Link>
                     <button
                       type="button"
                       onClick={() => actRequest('cancel', req.id)}
-                      className="rounded-lg border border-slate-700 px-2.5 py-1 text-xs text-slate-300 hover:bg-slate-800"
+                      className="ss-btn ss-btn-secondary min-h-7 px-2.5 py-1 text-xs"
                     >
                       Cancel
                     </button>
@@ -748,7 +749,7 @@ export function FriendsPage() {
             title="No friends connected yet"
             description="Search for people you know to send friend requests and listen together."
             action={
-              <Link to="/users" className="rounded-xl bg-indigo-500 px-4 py-2 text-xs font-semibold text-white">
+              <Link to="/users" className="ss-btn ss-btn-primary text-xs">
                 Search Users
               </Link>
             }
@@ -756,26 +757,35 @@ export function FriendsPage() {
         ) : (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {friends.map((f) => (
-              <div key={f.id} className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4">
+              <div key={f.id} className="ss-surface p-4">
                 <div className="flex items-center justify-between gap-2">
-                  <Link to={`/profile/${f.username}`} className="min-w-0">
-                    <p className="truncate font-semibold hover:text-indigo-300">{f.displayName}</p>
-                    <p className="truncate text-xs text-slate-400">@{f.username}</p>
+                  <Link to={`/profile/${f.username}`} className="flex min-w-0 items-center gap-2.5">
+                    <div className="ss-avatar h-9 w-9 shrink-0 text-xs">
+                      {f.avatarUrl ? (
+                        <img src={resolveBackendAssetUrl(f.avatarUrl) ?? ''} alt={f.displayName} className="h-full w-full object-cover" />
+                      ) : (
+                        f.displayName[0]?.toUpperCase()
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="truncate font-semibold hover:text-[var(--color-secondary)]">{f.displayName}</p>
+                      <p className="truncate text-xs text-[var(--color-muted)]">@{f.username}</p>
+                    </div>
                   </Link>
                   <button
                     type="button"
                     title="Remove friend"
                     onClick={() => removeFriend(f.id)}
-                    className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-rose-400"
+                    className="ss-btn ss-btn-ghost min-h-8 p-1.5 text-[var(--color-muted)] hover:text-[var(--color-danger)]"
                   >
                     <UserMinus className="h-4 w-4" />
                   </button>
                 </div>
                 {f.liveRoom && (
-                  <div className="mt-3 flex items-center justify-between rounded-xl bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200">
-                    <span className="truncate">{f.liveRoom.title}</span>
+                  <div className="ss-subcard mt-3 flex items-center justify-between border-[rgba(34,197,94,0.34)] bg-[rgba(34,197,94,0.08)] px-3 py-2 text-xs">
+                    <span className="truncate text-[var(--color-success)]">{f.liveRoom.title}</span>
                     {f.liveRoom.inviteCode && (
-                      <Link to={`/rooms/join/${f.liveRoom.inviteCode}`} className="font-semibold text-emerald-300 hover:underline">
+                      <Link to={`/rooms/join/${f.liveRoom.inviteCode}`} className="font-semibold text-[var(--color-secondary)] hover:underline">
                         Join
                       </Link>
                     )}
@@ -789,18 +799,18 @@ export function FriendsPage() {
 
       <section>
         <h2 className="mb-3 flex items-center gap-2 text-lg font-bold">
-          <Activity className="h-5 w-5 text-indigo-400" /> Recent Activity Feed
+          <Activity className="h-5 w-5 text-[var(--color-secondary)]" /> Recent Activity Feed
         </h2>
         {activities.length === 0 ? (
           <EmptyState title="Quiet feed" description="Playlist creations, room launches, and new connections show up here." />
         ) : (
           <div className="space-y-2">
             {activities.map((act) => (
-              <div key={act.id} className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-900/50 px-4 py-2.5 text-xs">
+              <div key={act.id} className="ss-subcard flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs">
                 <span>
-                  <strong className="text-indigo-300">@{act.account?.username ?? 'user'}</strong> — {act.summary}
+                  <strong className="text-[var(--color-secondary)]">@{act.account?.username ?? 'user'}</strong> — {act.summary}
                 </span>
-                <span className="text-slate-500">{new Date(act.createdAt).toLocaleString()}</span>
+                <span className="text-[var(--color-muted)]">{new Date(act.createdAt).toLocaleString()}</span>
               </div>
             ))}
           </div>
@@ -851,7 +861,7 @@ export function UserDiscoveryPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold">Find People</h1>
-        <p className="mt-1 text-sm text-slate-400">Connect with other listeners on SoundSync.</p>
+        <p className="mt-1 text-sm text-[var(--color-muted)]">Connect with other listeners on SoundSync.</p>
       </div>
 
       <form
@@ -862,16 +872,16 @@ export function UserDiscoveryPage() {
         className="flex gap-2"
       >
         <div className="relative flex-1">
-          <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-slate-400" />
+          <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-[var(--color-muted)]" />
           <input
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search by username or display name..."
-            className="w-full rounded-xl border border-slate-700 bg-slate-950 py-2.5 pl-9 pr-3 text-sm text-white"
+            className="ss-input py-2.5 pl-9 pr-3"
           />
         </div>
-        <button type="submit" className="rounded-xl bg-indigo-500 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-400">
+        <button type="submit" className="ss-btn ss-btn-primary px-4 py-2.5 text-sm">
           Search
         </button>
       </form>
@@ -883,25 +893,25 @@ export function UserDiscoveryPage() {
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {users.map((u) => (
-            <div key={u.id} className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-slate-900/60 p-4">
+            <div key={u.id} className="ss-surface flex flex-col justify-between p-4">
               <div>
-                <Link to={`/profile/${u.username}`} className="text-base font-semibold hover:text-indigo-300">
+                <Link to={`/profile/${u.username}`} className="text-base font-semibold hover:text-[var(--color-secondary)]">
                   {u.profile?.displayName ?? u.username}
                 </Link>
-                <p className="text-xs text-slate-400">@{u.username}</p>
-                {u.profile?.bio && <p className="mt-2 line-clamp-2 text-xs text-slate-300">{u.profile.bio}</p>}
+                <p className="text-xs text-[var(--color-muted)]">@{u.username}</p>
+                {u.profile?.bio && <p className="mt-2 line-clamp-2 text-xs text-[var(--color-muted)]">{u.profile.bio}</p>}
               </div>
               <div className="mt-4 flex gap-2">
                 <Link
                   to={`/profile/${u.username}`}
-                  className="flex-1 rounded-xl border border-slate-700 py-1.5 text-center text-xs font-medium hover:bg-slate-800"
+                  className="ss-btn ss-btn-secondary flex-1 py-1.5 text-xs"
                 >
                   View Profile
                 </Link>
                 <button
                   type="button"
                   onClick={() => sendRequest(u.id)}
-                  className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-indigo-500 py-1.5 text-xs font-semibold text-white hover:bg-indigo-400"
+                  className="ss-btn ss-btn-primary flex-1 py-1.5 text-xs"
                 >
                   <UserCheck className="h-3.5 w-3.5" /> Add
                 </button>
@@ -977,10 +987,10 @@ export function NotificationsPage() {
       <div className="space-y-4 lg:col-span-8">
         <div className="flex items-center justify-between">
           <h1 className="flex items-center gap-2 text-2xl font-bold">
-            <Bell className="h-6 w-6 text-indigo-400" /> Notifications
+            <Bell className="h-6 w-6 text-[var(--color-primary)]" /> Notifications
           </h1>
           {notifications.some((n) => !n.isRead) && (
-            <button type="button" onClick={markAll} className="text-xs font-semibold text-indigo-400 hover:underline">
+            <button type="button" onClick={markAll} className="text-xs font-semibold text-[var(--color-secondary)] hover:underline">
               Mark all read
             </button>
           )}
@@ -993,18 +1003,18 @@ export function NotificationsPage() {
             {notifications.map((n) => (
               <div
                 key={n.id}
-                className={`flex items-start justify-between gap-3 rounded-2xl border p-4 ${
-                  n.isRead ? 'border-slate-800 bg-slate-900/40' : 'border-indigo-500/40 bg-indigo-500/10'
+                className={`ss-surface flex items-start justify-between gap-3 p-4 ${
+                  n.isRead ? '' : 'border-[var(--color-border-strong)] bg-[rgba(139,92,246,0.1)]'
                 }`}
               >
                 <div>
                   <p className="text-sm font-semibold">{n.title}</p>
-                  <p className="mt-0.5 text-xs text-slate-300">{n.body}</p>
-                  <span className="mt-1 block text-[11px] text-slate-500">{new Date(n.createdAt).toLocaleString()}</span>
+                  <p className="mt-0.5 text-xs text-[var(--color-muted)]">{n.body}</p>
+                  <span className="mt-1 block text-[11px] text-[var(--color-muted)]">{new Date(n.createdAt).toLocaleString()}</span>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
                   {n.actionUrl && (
-                    <Link to={n.actionUrl} className="rounded-lg bg-indigo-500 px-3 py-1 text-xs font-semibold text-white">
+                    <Link to={n.actionUrl} className="ss-btn ss-btn-primary min-h-7 px-3 py-1 text-xs">
                       Open
                     </Link>
                   )}
@@ -1012,7 +1022,7 @@ export function NotificationsPage() {
                     <button
                       type="button"
                       onClick={() => markRead(n.id)}
-                      className="rounded-lg border border-slate-700 px-2.5 py-1 text-xs hover:bg-slate-800"
+                      className="ss-btn ss-btn-secondary min-h-7 px-2.5 py-1 text-xs"
                     >
                       Mark read
                     </button>
@@ -1024,7 +1034,7 @@ export function NotificationsPage() {
         )}
       </div>
 
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5 lg:col-span-4">
+      <div className="ss-surface p-5 lg:col-span-4">
         <h2 className="text-base font-bold">Alert Preferences</h2>
         <div className="mt-4 space-y-3 text-sm">
           {[
@@ -1034,9 +1044,10 @@ export function NotificationsPage() {
             { key: 'activityAlerts', label: 'Activity alerts' },
           ].map((item) => (
             <label key={item.key} className="flex items-center justify-between gap-2">
-              <span className="text-xs text-slate-300">{item.label}</span>
+              <span className="text-xs text-[var(--color-muted)]">{item.label}</span>
               <input
                 type="checkbox"
+                className="ss-checkbox"
                 checked={prefs[item.key as keyof typeof prefs]}
                 onChange={() => updatePref(item.key as keyof typeof prefs)}
               />
@@ -1168,23 +1179,23 @@ export function SettingsPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="flex items-center gap-2 text-2xl font-bold">
-            <Settings className="h-6 w-6 text-indigo-400" /> Account &amp; Security Settings
+            <Settings className="h-6 w-6 text-[var(--color-primary)]" /> Account &amp; Security Settings
           </h1>
-          <p className="mt-1 text-sm text-slate-400">Manage password, 2FA, sessions, privacy controls, and data portability.</p>
+          <p className="mt-1 text-sm text-[var(--color-muted)]">Manage password, 2FA, sessions, privacy controls, and data portability.</p>
         </div>
-        <div className="flex gap-2">
-          <Link to="/profile/edit" className="rounded-xl border border-slate-700 px-3.5 py-2 text-xs font-semibold hover:bg-slate-800">
+        <div className="flex flex-wrap gap-2">
+          <Link to="/profile/edit" className="ss-btn ss-btn-secondary text-xs">
             Edit Profile
           </Link>
-          <Link to="/settings/privacy" className="rounded-xl bg-indigo-500 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-400">
+          <Link to="/settings/privacy" className="ss-btn ss-btn-primary text-xs">
             Privacy &amp; Blocks
           </Link>
         </div>
       </div>
 
       {!user?.emailVerified && (
-        <div className="flex items-center justify-between rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 text-xs text-amber-200">
-          <span>Your email address is not yet verified. Friend requests and hosting require verification.</span>
+        <div className="ss-surface flex flex-wrap items-center justify-between gap-3 border-[rgba(245,158,11,0.38)] bg-[rgba(245,158,11,0.1)] p-4 text-xs">
+          <span className="text-[var(--color-warning)]">Your email address is not yet verified. Friend requests and hosting require verification.</span>
           <button
             type="button"
             onClick={() =>
@@ -1194,7 +1205,7 @@ export function SettingsPage() {
                   pushToast('error', err instanceof ApiError ? err.message : 'Unable to resend verification email.'),
                 )
             }
-            className="rounded-lg bg-amber-500 px-3 py-1.5 font-semibold text-slate-950"
+            className="ss-btn ss-badge-warning min-h-8 px-3 py-1.5 text-xs font-bold"
           >
             Resend Email
           </button>
@@ -1202,9 +1213,9 @@ export function SettingsPage() {
       )}
 
       <div className="grid gap-6 md:grid-cols-2">
-        <form onSubmit={handleChangePassword} className="space-y-3 rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
+        <form onSubmit={handleChangePassword} className="ss-surface space-y-3 p-5">
           <h2 className="flex items-center gap-2 text-sm font-bold">
-            <Key className="h-4 w-4 text-indigo-400" /> Change Password
+            <Key className="h-4 w-4 text-[var(--color-primary)]" /> Change Password
           </h2>
           <input
             type="password"
@@ -1212,7 +1223,7 @@ export function SettingsPage() {
             value={currentPassword}
             onChange={(e) => setCurrentPassword(e.target.value)}
             placeholder="Current password"
-            className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+            className="ss-input"
           />
           <input
             type="password"
@@ -1221,23 +1232,23 @@ export function SettingsPage() {
             value={newPassword}
             onChange={(e) => setNewPassword(e.target.value)}
             placeholder="New strong password"
-            className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+            className="ss-input"
           />
-          <button type="submit" className="w-full rounded-xl bg-indigo-500 py-2 text-xs font-semibold text-white hover:bg-indigo-400">
+          <button type="submit" className="ss-btn ss-btn-primary w-full py-2 text-xs">
             Update Password
           </button>
         </form>
 
-        <form onSubmit={handleChangeEmail} className="space-y-3 rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
+        <form onSubmit={handleChangeEmail} className="ss-surface space-y-3 p-5">
           <h2 className="text-sm font-bold">Update Email Address</h2>
-          <p className="text-xs text-slate-400">Current: {user?.email}</p>
+          <p className="text-xs text-[var(--color-muted)]">Current: {user?.email}</p>
           <input
             type="password"
             required
             value={currentPassword}
             onChange={(e) => setCurrentPassword(e.target.value)}
             placeholder="Confirm current password"
-            className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+            className="ss-input"
           />
           <input
             type="email"
@@ -1245,34 +1256,34 @@ export function SettingsPage() {
             value={newEmail}
             onChange={(e) => setNewEmail(e.target.value)}
             placeholder="new@example.com"
-            className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+            className="ss-input"
           />
-          <button type="submit" className="w-full rounded-xl border border-slate-700 bg-slate-800 py-2 text-xs font-semibold text-white hover:bg-slate-700">
+          <button type="submit" className="ss-btn ss-btn-secondary w-full py-2 text-xs">
             Request Email Change
           </button>
         </form>
       </div>
 
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5 space-y-3">
-        <div className="flex items-center justify-between">
+      <div className="ss-surface p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="flex items-center gap-2 text-sm font-bold">
-              <Shield className="h-4 w-4 text-indigo-400" /> Two-Factor Authentication (TOTP MFA)
+              <Shield className="h-4 w-4 text-[var(--color-primary)]" /> Two-Factor Authentication (TOTP MFA)
             </h2>
-            <p className="text-xs text-slate-400">Add a 6-digit authenticator challenge on sign in.</p>
+            <p className="text-xs text-[var(--color-muted)]">Add a 6-digit authenticator challenge on sign in.</p>
           </div>
           {!mfaSetupData && !user?.mfaEnabled && (
-            <button type="button" onClick={handleStartMfa} className="rounded-xl bg-indigo-500 px-3.5 py-1.5 text-xs font-semibold text-white">
+            <button type="button" onClick={handleStartMfa} className="ss-btn ss-btn-primary text-xs">
               Set Up MFA
             </button>
           )}
         </div>
         {(mfaSetupData || user?.mfaEnabled) && (
-          <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/70 p-4 text-xs">
+          <div className="ss-subcard space-y-2 p-4 text-xs">
             {mfaSetupData && (
               <>
-                <p className="text-slate-300">Add this secret key to Google Authenticator / 1Password:</p>
-                <code className="block break-all rounded-lg bg-slate-900 p-2 font-mono text-indigo-300">{mfaSetupData.secret}</code>
+                <p className="text-[var(--color-muted)]">Add this secret key to Google Authenticator / 1Password:</p>
+                <code className="block break-all rounded-lg border border-[var(--color-border)] bg-[var(--color-card)] p-2 font-mono text-[var(--color-secondary)]">{mfaSetupData.secret}</code>
               </>
             )}
             <div className="flex gap-2 pt-1">
@@ -1283,12 +1294,12 @@ export function SettingsPage() {
                 value={mfaCode}
                 onChange={(e) => setMfaCode(e.target.value)}
                 placeholder="6-digit verification code"
-                className="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
+                className="ss-input flex-1"
               />
               <button
                 type="button"
                 onClick={() => handleMfaToggle(!user?.mfaEnabled)}
-                className="rounded-xl bg-indigo-500 px-4 py-2 font-semibold text-white"
+                className="ss-btn ss-btn-primary px-4 py-2 text-xs"
               >
                 {user?.mfaEnabled ? 'Disable MFA' : 'Confirm & Enable'}
               </button>
@@ -1297,26 +1308,26 @@ export function SettingsPage() {
         )}
       </div>
 
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
+      <div className="ss-surface p-5">
         <h2 className="mb-3 text-sm font-bold">Active Sessions ({sessions.length})</h2>
         {loading ? (
           <LoadingSkeleton rows={2} />
         ) : sessions.length === 0 ? (
-          <p className="text-xs text-slate-400">No active sessions listed.</p>
+          <p className="text-xs text-[var(--color-muted)]">No active sessions listed.</p>
         ) : (
           <div className="space-y-2">
             {sessions.map((s) => (
-              <div key={s.id} className="flex items-center justify-between rounded-xl bg-slate-950/60 px-3.5 py-2.5 text-xs">
+              <div key={s.id} className="ss-subcard flex items-center justify-between gap-2 px-3.5 py-2.5 text-xs">
                 <div className="min-w-0">
-                  <p className="truncate font-medium text-slate-200">{s.userAgent ?? 'Browser Session'}</p>
-                  <p className="text-slate-500">
+                  <p className="truncate font-medium">{s.userAgent ?? 'Browser Session'}</p>
+                  <p className="text-[var(--color-muted)]">
                     {s.ipAddress ?? 'local'} • {new Date(s.createdAt).toLocaleString()}
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => apiRequest(`/auth/sessions/${s.id}`, { method: 'DELETE' }).then(loadSessions)}
-                  className="rounded-lg border border-slate-700 px-2.5 py-1 text-rose-300 hover:bg-slate-800"
+                  className="ss-btn ss-btn-danger min-h-7 px-2.5 py-1 text-xs"
                 >
                   Revoke
                 </button>
@@ -1326,25 +1337,25 @@ export function SettingsPage() {
         )}
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
+      <div className="ss-surface flex flex-wrap items-center justify-between gap-4 p-5">
         <div>
           <h2 className="text-sm font-bold">Export Personal Data (JSON)</h2>
-          <p className="text-xs text-slate-400">Download your profile, playlists, and listening logs.</p>
+          <p className="text-xs text-[var(--color-muted)]">Download your profile, playlists, and listening logs.</p>
         </div>
         <button
           type="button"
           onClick={handleExport}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 px-4 py-2 text-xs font-semibold hover:bg-slate-800"
+          className="ss-btn ss-btn-secondary text-xs"
         >
           <Download className="h-4 w-4" /> Download Export
         </button>
       </div>
 
-      <form onSubmit={handleDeleteAccount} className="rounded-2xl border border-rose-500/30 bg-rose-950/20 p-5 space-y-3">
-        <h2 className="flex items-center gap-2 text-sm font-bold text-rose-300">
+      <form onSubmit={handleDeleteAccount} className="ss-danger-zone space-y-3 p-5">
+        <h2 className="flex items-center gap-2 text-sm font-bold text-[var(--color-danger)]">
           <ShieldAlert className="h-4 w-4" /> Danger Zone — Delete Account
         </h2>
-        <p className="text-xs text-rose-200/80">Enter your password to permanently erase your account and sessions.</p>
+        <p className="text-xs text-[var(--color-muted)]">Enter your password to permanently erase your account and sessions.</p>
         <div className="flex flex-wrap gap-2">
           <input
             type="password"
@@ -1352,9 +1363,9 @@ export function SettingsPage() {
             value={deletePassword}
             onChange={(e) => setDeletePassword(e.target.value)}
             placeholder="Current password"
-            className="min-w-0 flex-1 rounded-xl border border-rose-500/40 bg-slate-950 px-3 py-2 text-sm text-white"
+            className="ss-input min-w-0 flex-1"
           />
-          <button type="submit" className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-500">
+          <button type="submit" className="ss-btn ss-btn-danger text-xs font-bold">
             <Trash2 className="h-4 w-4" /> Delete Account
           </button>
         </div>
@@ -1421,22 +1432,22 @@ export function PrivacySettingsPage() {
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="flex items-center gap-2 text-2xl font-bold">
-          <Lock className="h-6 w-6 text-indigo-400" /> Privacy &amp; Blocked Users
+          <Lock className="h-6 w-6 text-[var(--color-primary)]" /> Privacy &amp; Blocked Users
         </h1>
-        <Link to="/settings" className="text-xs font-medium text-indigo-400 hover:underline">
+        <Link to="/settings" className="text-xs font-semibold text-[var(--color-secondary)] hover:underline">
           ← Back to Security Settings
         </Link>
       </div>
 
-      <form onSubmit={savePrivacy} className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900/60 p-6">
+      <form onSubmit={savePrivacy} className="ss-surface space-y-4 p-6">
         <div>
-          <label className="block text-xs font-medium text-slate-300">Profile Visibility</label>
+          <label className="block text-xs font-medium text-[var(--color-muted)]">Profile Visibility</label>
           <select
             value={profileVisibility}
             onChange={(e) => setProfileVisibility(e.target.value as typeof profileVisibility)}
-            className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+            className="ss-select mt-1"
           >
             <option value="PUBLIC">Public</option>
             <option value="FRIENDS_ONLY">Friends Only</option>
@@ -1444,11 +1455,11 @@ export function PrivacySettingsPage() {
           </select>
         </div>
         <div>
-          <label className="block text-xs font-medium text-slate-300">Listening Activity &amp; Live Room Visibility</label>
+          <label className="block text-xs font-medium text-[var(--color-muted)]">Listening Activity &amp; Live Room Visibility</label>
           <select
             value={activityVisibility}
             onChange={(e) => setActivityVisibility(e.target.value as typeof activityVisibility)}
-            className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+            className="ss-select mt-1"
           >
             <option value="PUBLIC">Public</option>
             <option value="FRIENDS_ONLY">Friends Only</option>
@@ -1456,37 +1467,37 @@ export function PrivacySettingsPage() {
           </select>
         </div>
         <div>
-          <label className="block text-xs font-medium text-slate-300">Room Invitation / Direct Contact Policy</label>
+          <label className="block text-xs font-medium text-[var(--color-muted)]">Room Invitation / Direct Contact Policy</label>
           <select
             value={dmPolicy}
             onChange={(e) => setDmPolicy(e.target.value as typeof dmPolicy)}
-            className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+            className="ss-select mt-1"
           >
             <option value="FRIENDS_ONLY">Friends Only</option>
             <option value="NOBODY">Nobody</option>
           </select>
         </div>
-        <button type="submit" className="rounded-xl bg-indigo-500 px-5 py-2 text-sm font-semibold text-white hover:bg-indigo-400">
+        <button type="submit" className="ss-btn ss-btn-primary px-5 py-2 text-sm">
           Save Privacy Controls
         </button>
       </form>
 
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-6">
+      <div className="ss-surface p-6">
         <h2 className="mb-3 text-base font-bold">Blocked Accounts ({blockedUsers.length})</h2>
         {blockedUsers.length === 0 ? (
-          <p className="text-xs text-slate-400">You have not blocked any users.</p>
+          <p className="text-xs text-[var(--color-muted)]">You have not blocked any users.</p>
         ) : (
           <div className="space-y-2">
             {blockedUsers.map((entry) => (
-              <div key={entry.id} className="flex items-center justify-between rounded-xl bg-slate-950/60 px-4 py-2.5 text-sm">
+              <div key={entry.id} className="ss-subcard flex items-center justify-between gap-2 px-4 py-2.5 text-sm">
                 <span>
                   {entry.blocked.profile?.displayName ?? entry.blocked.username}{' '}
-                  <span className="text-xs text-slate-500">@{entry.blocked.username}</span>
+                  <span className="text-xs text-[var(--color-muted)]">@{entry.blocked.username}</span>
                 </span>
                 <button
                   type="button"
                   onClick={() => unblock(entry.blockedId)}
-                  className="rounded-lg border border-slate-700 px-3 py-1 text-xs hover:bg-slate-800"
+                  className="ss-btn ss-btn-secondary min-h-7 px-3 py-1 text-xs"
                 >
                   Unblock
                 </button>

@@ -32,6 +32,7 @@ interface PlayerState {
   activeRoomId: string | null;
   roomSyncStatus: 'IDLE' | 'SYNCED' | 'RESYNCING' | 'RESTRICTED';
   seekRequestMs: number | null;
+  playbackRate: number;
   playTrack: (track: MediaTrack, queue?: MediaTrack[]) => void;
   setQueue: (queue: MediaTrack[]) => void;
   setIsPlaying: (playing: boolean) => void;
@@ -44,6 +45,7 @@ interface PlayerState {
   setAutoplayBlocked: (blocked: boolean) => void;
   setError: (msg: string | null) => void;
   setRoomSync: (roomId: string | null, status: PlayerState['roomSyncStatus']) => void;
+  setPlaybackRate: (rate: number) => void;
   nextTrack: () => void;
   prevTrack: () => void;
   stop: () => void;
@@ -64,6 +66,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   activeRoomId: null,
   roomSyncStatus: 'IDLE',
   seekRequestMs: null,
+  playbackRate: 1.0,
 
   playTrack: (track, queue) =>
     set((state) => ({
@@ -89,6 +92,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   setAutoplayBlocked: (autoplayBlocked) => set({ autoplayBlocked }),
   setError: (errorMessage) => set({ errorMessage }),
   setRoomSync: (activeRoomId, roomSyncStatus) => set({ activeRoomId, roomSyncStatus }),
+  setPlaybackRate: (playbackRate) => set({ playbackRate: Math.max(0.95, Math.min(1.05, playbackRate)) }),
 
   nextTrack: () => {
     const { currentTrack, queue, shuffle, repeat } = get();
@@ -144,6 +148,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       durationMs: 0,
       activeRoomId: null,
       roomSyncStatus: 'IDLE',
+      playbackRate: 1.0,
       errorMessage: null,
     }),
 }));

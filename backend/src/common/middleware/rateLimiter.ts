@@ -4,7 +4,7 @@ import { env } from '../../config/env';
 function createLimiter(windowMs: number, max: number, code: string, message: string) {
   return rateLimit({
     windowMs,
-    max: env.NODE_ENV === 'test' ? max * 20 : max,
+    max: env.NODE_ENV === 'production' ? max : max * 20,
     standardHeaders: 'draft-7',
     legacyHeaders: false,
     handler: (_req, res) => {

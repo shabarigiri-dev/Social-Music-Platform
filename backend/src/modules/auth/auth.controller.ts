@@ -76,6 +76,7 @@ export class AuthController {
         mfaRequired: false,
         accessToken: outcome.session.accessToken,
         user: outcome.session.user,
+        unreadNotifications: outcome.session.unreadNotifications,
       });
     } catch (err) {
       next(err);
@@ -92,6 +93,7 @@ export class AuthController {
       res.status(200).json({
         accessToken: session.accessToken,
         user: session.user,
+        unreadNotifications: session.unreadNotifications,
       });
     } catch (err) {
       next(err);
@@ -110,6 +112,7 @@ export class AuthController {
       res.status(200).json({
         accessToken: session.accessToken,
         user: session.user,
+        unreadNotifications: session.unreadNotifications,
       });
     } catch (err) {
       clearRefreshCookie(res);

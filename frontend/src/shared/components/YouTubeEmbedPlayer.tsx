@@ -126,15 +126,22 @@ export interface YouTubeEmbedPlayerProps {
   isPlaying: boolean;
   seekPositionMs?: number | null;
   expectedPositionMs?: number;
+  scheduledAtServerMs?: number | null;
+  getEstimatedServerNow?: () => number;
+  driftToleranceMs?: number;
   volume?: number;
   muted?: boolean;
   compact?: boolean;
   onProgress?: (positionMs: number, durationMs: number) => void;
   onPlaybackChange?: (playing: boolean, positionMs: number) => void;
+  onDriftMeasure?: (driftMs: number) => void;
   onAutoplayBlocked?: () => void;
   onError?: (message: string) => void;
   onEnded?: () => void;
 }
+
+const DEFAULT_DRIFT_TOLERANCE_MS = 420;
+const SEEK_COOLDOWN_MS = 1800;
 
 export function YouTubeEmbedPlayer({
   videoId,
@@ -143,11 +150,15 @@ export function YouTubeEmbedPlayer({
   isPlaying,
   seekPositionMs = null,
   expectedPositionMs = 0,
+  scheduledAtServerMs = null,
+  getEstimatedServerNow,
+  driftToleranceMs = DEFAULT_DRIFT_TOLERANCE_MS,
   volume = 0.8,
   muted = false,
   compact = false,
   onProgress,
   onPlaybackChange,
+  onDriftMeasure,
   onAutoplayBlocked,
   onError,
   onEnded,
@@ -157,24 +168,47 @@ export function YouTubeEmbedPlayer({
   const readyRef = useRef(false);
   const loadedVideoIdRef = useRef<string>('');
   const suppressCallbackUntilRef = useRef<number>(0);
+  const lastCorrectiveSeekAtRef = useRef<number>(0);
+  const scheduledStartTimerRef = useRef<number | null>(null);
 
   const isPlayingRef = useRef(isPlaying);
   const volumeRef = useRef(volume);
   const mutedRef = useRef(muted);
   const expectedPosRef = useRef(expectedPositionMs);
-  const callbacksRef = useRef({ onProgress, onPlaybackChange, onAutoplayBlocked, onError, onEnded });
+  const callbacksRef = useRef({
+    onProgress,
+    onPlaybackChange,
+    onDriftMeasure,
+    onAutoplayBlocked,
+    onError,
+    onEnded,
+  });
 
   useEffect(() => {
     isPlayingRef.current = isPlaying;
     volumeRef.current = volume;
     mutedRef.current = muted;
     expectedPosRef.current = expectedPositionMs;
-    callbacksRef.current = { onProgress, onPlaybackChange, onAutoplayBlocked, onError, onEnded };
+    callbacksRef.current = {
+      onProgress,
+      onPlaybackChange,
+      onDriftMeasure,
+      onAutoplayBlocked,
+      onError,
+      onEnded,
+    };
   });
 
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [autoplayNotice, setAutoplayNotice] = useState(false);
+
+  const clearScheduledTimer = () => {
+    if (scheduledStartTimerRef.current !== null) {
+      window.clearTimeout(scheduledStartTimerRef.current);
+      scheduledStartTimerRef.current = null;
+    }
+  };
 
   // Initialize official YT.Player once per mount
   useEffect(() => {
@@ -223,12 +257,12 @@ export function YouTubeEmbedPlayer({
               p.setVolume(Math.round(volumeRef.current * 100));
 
               const startSec = Math.max(0, expectedPosRef.current / 1000);
-              if (startSec > 1) {
-                suppressCallbackUntilRef.current = Date.now() + 800;
+              if (startSec > 0.5) {
+                suppressCallbackUntilRef.current = Date.now() + 850;
                 p.seekTo(startSec, true);
               }
               if (isPlayingRef.current) {
-                suppressCallbackUntilRef.current = Date.now() + 800;
+                suppressCallbackUntilRef.current = Date.now() + 850;
                 p.playVideo();
               }
             },
@@ -277,6 +311,7 @@ export function YouTubeEmbedPlayer({
     return () => {
       cancelled = true;
       readyRef.current = false;
+      clearScheduledTimer();
       try {
         playerRef.current?.destroy();
       } catch {
@@ -295,7 +330,8 @@ export function YouTubeEmbedPlayer({
 
     loadedVideoIdRef.current = videoId;
     const startSeconds = Math.max(0, expectedPosRef.current / 1000);
-    suppressCallbackUntilRef.current = Date.now() + 900;
+    suppressCallbackUntilRef.current = Date.now() + 950;
+    lastCorrectiveSeekAtRef.current = Date.now();
     void Promise.resolve().then(() => {
       setErrorMsg(null);
       setAutoplayNotice(false);
@@ -308,49 +344,75 @@ export function YouTubeEmbedPlayer({
     }
   }, [videoId]);
 
-  // Sync play/pause + check autoplay block
+  // Sync play/pause + support future scheduled start timestamps cleanly
   useEffect(() => {
     const p = playerRef.current;
     if (!p || !readyRef.current) return;
 
+    clearScheduledTimer();
     const currentState = p.getPlayerState?.();
+
     if (isPlaying && currentState !== 1 && currentState !== 3) {
-      suppressCallbackUntilRef.current = Date.now() + 700;
-      p.playVideo();
+      const serverNow = getEstimatedServerNow ? getEstimatedServerNow() : Date.now();
+      const leadDelay = scheduledAtServerMs ? Math.max(0, Math.min(1200, scheduledAtServerMs - serverNow)) : 0;
+
+      const startPlayback = () => {
+        suppressCallbackUntilRef.current = Date.now() + 800;
+        p.playVideo();
+      };
+
+      if (leadDelay > 20) {
+        scheduledStartTimerRef.current = window.setTimeout(startPlayback, leadDelay);
+      } else {
+        startPlayback();
+      }
+
       const checkTimer = window.setTimeout(() => {
         const afterState = p.getPlayerState?.();
         if (isPlayingRef.current && afterState !== 1 && afterState !== 3 && !errorMsg) {
           setAutoplayNotice(true);
           callbacksRef.current.onAutoplayBlocked?.();
         }
-      }, 1400);
-      return () => window.clearTimeout(checkTimer);
+      }, 1500 + leadDelay);
+      return () => {
+        clearScheduledTimer();
+        window.clearTimeout(checkTimer);
+      };
     }
+
     if (!isPlaying && (currentState === 1 || currentState === 3)) {
-      suppressCallbackUntilRef.current = Date.now() + 700;
+      suppressCallbackUntilRef.current = Date.now() + 750;
       p.pauseVideo();
     }
     return undefined;
-  }, [isPlaying, errorMsg]);
+  }, [isPlaying, scheduledAtServerMs, getEstimatedServerNow, errorMsg]);
 
   // Explicit seek requests
   useEffect(() => {
     const p = playerRef.current;
     if (!p || !readyRef.current || seekPositionMs === null || seekPositionMs === undefined) return;
-    suppressCallbackUntilRef.current = Date.now() + 700;
+    suppressCallbackUntilRef.current = Date.now() + 750;
+    lastCorrectiveSeekAtRef.current = Date.now();
     p.seekTo(Math.max(0, seekPositionMs / 1000), true);
   }, [seekPositionMs]);
 
-  // Drift correction for synchronized rooms
+  // Controlled high-precision drift correction for synchronized rooms (<= ~420ms tolerance with cooldown)
   useEffect(() => {
     const p = playerRef.current;
     if (!p || !readyRef.current || expectedPositionMs === undefined || expectedPositionMs === null) return;
     const currentMs = (p.getCurrentTime?.() ?? 0) * 1000;
-    if (Math.abs(currentMs - expectedPositionMs) > 2000) {
-      suppressCallbackUntilRef.current = Date.now() + 700;
-      p.seekTo(Math.max(0, expectedPositionMs / 1000), true);
+    const driftMs = Math.round(currentMs - expectedPositionMs);
+    callbacksRef.current.onDriftMeasure?.(driftMs);
+
+    const now = Date.now();
+    if (Math.abs(driftMs) > driftToleranceMs && now - lastCorrectiveSeekAtRef.current >= SEEK_COOLDOWN_MS) {
+      suppressCallbackUntilRef.current = now + 750;
+      lastCorrectiveSeekAtRef.current = now;
+      // Add slight buffer lead (~100ms) when catching up live playback so post-seek play lands closer to target
+      const targetSec = Math.max(0, (expectedPositionMs + (isPlayingRef.current ? 100 : 0)) / 1000);
+      p.seekTo(targetSec, true);
     }
-  }, [expectedPositionMs]);
+  }, [expectedPositionMs, driftToleranceMs]);
 
   // Volume & mute synchronization
   useEffect(() => {
@@ -361,7 +423,7 @@ export function YouTubeEmbedPlayer({
     p.setVolume(Math.round(Math.max(0, Math.min(1, volume)) * 100));
   }, [volume, muted]);
 
-  // Progress polling while playing
+  // Progress & drift polling while playing
   useEffect(() => {
     if (!isPlaying) return;
     const timer = window.setInterval(() => {
@@ -380,7 +442,7 @@ export function YouTubeEmbedPlayer({
 
   return (
     <div className="space-y-2" data-testid="youtube-embed-player">
-      <div className="relative overflow-hidden rounded-2xl border border-slate-800 bg-black">
+      <div className="ss-artwork-frame bg-black">
         <div
           ref={hostRef}
           aria-label={`YouTube player: ${title}`}
@@ -388,21 +450,21 @@ export function YouTubeEmbedPlayer({
         />
 
         {loading && !errorMsg && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-slate-950/85 text-xs text-slate-300">
-            <Loader2 className="h-6 w-6 animate-spin text-rose-400" />
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-[rgba(8,11,24,0.88)] text-xs text-[var(--color-muted)]">
+            <Loader2 className="h-6 w-6 animate-spin text-[var(--color-highlight)]" />
             <span>Loading official YouTube player...</span>
           </div>
         )}
 
         {errorMsg && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-slate-950/95 p-4 text-center">
-            <Video className="h-7 w-7 text-rose-400" />
-            <p className="text-xs font-medium text-rose-200">{errorMsg}</p>
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 bg-[rgba(8,11,24,0.95)] p-4 text-center">
+            <Video className="h-7 w-7 text-[var(--color-highlight)]" />
+            <p className="text-xs font-medium text-[#F8FAFC]">{errorMsg}</p>
             <a
               href={watchUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-500"
+              className="ss-btn ss-btn-highlight text-xs"
             >
               Watch on YouTube <ExternalLink className="h-3.5 w-3.5" />
             </a>
@@ -410,10 +472,10 @@ export function YouTubeEmbedPlayer({
         )}
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--color-muted)]">
         <span className="inline-flex items-center gap-1.5">
-          <Video className="h-3.5 w-3.5 text-rose-400" />
-          Official YouTube IFrame Player • Video ID: <code className="text-slate-200">{videoId}</code>
+          <Video className="h-3.5 w-3.5 text-[var(--color-highlight)]" />
+          Official YouTube IFrame Player • Video ID: <code className="text-[var(--color-text)]">{videoId}</code>
         </span>
         {autoplayNotice && (
           <button
@@ -425,7 +487,7 @@ export function YouTubeEmbedPlayer({
                 p.playVideo();
               }
             }}
-            className="inline-flex items-center gap-1 rounded-lg bg-amber-500/20 px-2.5 py-1 font-semibold text-amber-200 hover:bg-amber-500/30"
+            className="ss-btn bg-[rgba(245,158,11,0.2)] px-2.5 py-1 text-xs font-semibold text-amber-200 hover:bg-[rgba(245,158,11,0.3)]"
           >
             <Play className="h-3 w-3" /> Browser paused autoplay — Click to Play
           </button>

@@ -27,6 +27,14 @@ export function createDiscoveryRouter(ephemeralStore: IEphemeralStore): Router {
     }
   });
 
+  router.get('/home', requireAuth, async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      res.status(200).json(await service.getDashboardHome(req.user!.sub));
+    } catch (err) {
+      next(err);
+    }
+  });
+
   router.get('/recommendations', requireAuth, async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
       res.status(200).json(await service.getRecommendations(req.user!.sub));

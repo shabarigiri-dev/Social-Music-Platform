@@ -1,7 +1,9 @@
 import { databaseBoundary } from '../../common/storage/prismaClient';
 import { NotFoundError } from '../../common/errors/AppError';
+import { env } from '../../config/env';
 import type { IEphemeralStore } from '../../common/storage/ephemeralStore';
 import {
+  getProviderPolicyStatuses,
   searchJamendoCatalog,
   searchYouTubeCatalog,
   type NormalizedMediaItem,
@@ -11,6 +13,20 @@ export class DiscoveryService {
   constructor(private readonly ephemeralStore: IEphemeralStore) {}
 
   public async getTrendingAndFeatured() {
+    const cacheKey = 'discover:trending:v1';
+    if (env.NODE_ENV !== 'test') {
+      const cached = await this.ephemeralStore.get(cacheKey);
+      if (cached) {
+        return JSON.parse(cached) as {
+          featuredTracks: Awaited<ReturnType<typeof prisma.mediaReference.findMany>>;
+          trendingTracks: Awaited<ReturnType<typeof prisma.mediaReference.findMany>>;
+          categories: string[];
+          publicPlaylists: unknown[];
+          publicRooms: unknown[];
+        };
+      }
+    }
+
     const prisma = databaseBoundary.getClient();
     const [featuredTracks, trendingTracks, categoriesRows, publicPlaylists, publicRooms] = await Promise.all([
       prisma.mediaReference.findMany({
@@ -47,12 +63,37 @@ export class DiscoveryService {
       }),
     ]);
 
-    return {
+    const result = {
       featuredTracks,
       trendingTracks,
       categories: categoriesRows.map((c) => c.category).filter((c): c is string => Boolean(c)),
       publicPlaylists,
       publicRooms,
+    };
+
+    if (env.NODE_ENV !== 'test') {
+      await this.ephemeralStore.set(cacheKey, JSON.stringify(result), 15);
+    }
+
+    return result;
+  }
+
+  public async getDashboardHome(accountId: string) {
+    const [recommendations, trending, publicRooms, friendRooms] = await Promise.all([
+      this.getRecommendations(accountId),
+      this.getTrendingAndFeatured(),
+      this.getRoomDirectory(accountId, 'public'),
+      this.getRoomDirectory(accountId, 'friends'),
+    ]);
+
+    return {
+      homeBundle: true,
+      tracks: recommendations.tracks,
+      seededFromGenres: recommendations.seededFromGenres,
+      trendingTracks: trending.trendingTracks,
+      publicRooms,
+      friendRooms,
+      providers: getProviderPolicyStatuses(),
     };
   }
 

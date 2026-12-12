@@ -3,17 +3,20 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { App } from './App';
-import { ApiError, apiRequest } from './core/api/client';
+import { ApiError, apiRequest, resetApiClientCacheForTest } from './core/api/client';
 import { resolveApiBaseUrl, resolveSocketUrl } from './core/api/envUrls';
 import { socketManager } from './core/realtime/socketClient';
-import { useAuthStore } from './core/store/useAuthStore';
+import { clearPersistedSessionHint, useAuthStore } from './core/store/useAuthStore';
 import { usePlayerStore } from './core/store/usePlayerStore';
 import { YouTubeEmbedPlayer } from './shared/components/YouTubeEmbedPlayer';
 
 function resetStores() {
+  clearPersistedSessionHint();
+  resetApiClientCacheForTest();
   useAuthStore.setState({
     accessToken: null,
     user: null,
+    hasSessionHint: false,
     initialized: true,
     theme: 'DARK',
     unreadNotifications: 0,
@@ -816,6 +819,285 @@ describe('SoundSync Frontend Application', () => {
         expect.any(Function),
       );
     } finally {
+      delete (window as unknown as { YT?: unknown }).YT;
+    }
+  });
+
+  it('never renders blocking Restoring SoundSync session screen and restores hinted sessions cleanly in background', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/auth/refresh')) {
+        return new Response(
+          JSON.stringify({
+            accessToken: 'fresh-token-123',
+            unreadNotifications: 2,
+            user: {
+              id: 'u-cached',
+              email: 'cached@example.com',
+              username: 'cached_user',
+              globalRole: 'USER',
+              emailVerified: true,
+              mfaEnabled: false,
+              displayName: 'Cached Listener',
+              avatarUrl: null,
+              preferences: { theme: 'DARK' },
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/discover/home')) {
+        return new Response(
+          JSON.stringify({
+            homeBundle: true,
+            tracks: [],
+            seededFromGenres: ['Synthwave'],
+            trendingTracks: [],
+            publicRooms: [],
+            friendRooms: [],
+            providers: [],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    // 1. Fresh guest on / renders immediately with ZERO blocking loader and ZERO /auth/refresh startup calls
+    useAuthStore.setState({
+      initialized: false,
+      hasSessionHint: false,
+      accessToken: null,
+      user: null,
+    });
+    const { unmount } = render(
+      <MemoryRouter initialEntries={['/']}>
+        <App />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByText(/Restoring SoundSync session/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/Listen together, curate playlists/i)).toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+    unmount();
+
+    // 2. Hinted session renders AppShell immediately, waits for single background refresh, and fetches /discover/home once without 401 waterfall
+    useAuthStore.setState({
+      initialized: false,
+      hasSessionHint: true,
+      accessToken: null,
+      user: {
+        id: 'u-cached',
+        email: 'cached@example.com',
+        username: 'cached_user',
+        globalRole: 'USER',
+        emailVerified: true,
+        mfaEnabled: false,
+        displayName: 'Cached Listener',
+        avatarUrl: null,
+      },
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/dashboard']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByText(/Restoring SoundSync session/i)).not.toBeInTheDocument();
+    expect(await screen.findByText(/Welcome back, Cached Listener/i)).toBeInTheDocument();
+    expect(useAuthStore.getState().unreadNotifications).toBe(2);
+
+    const refreshCalls = fetchMock.mock.calls.filter(([u]) => String(u).includes('/auth/refresh'));
+    expect(refreshCalls).toHaveLength(1);
+  });
+
+  it('deduplicates concurrent GET apiRequests and filters stale Socket.IO sync sequence events', async () => {
+    useAuthStore.setState({
+      initialized: true,
+      accessToken: 'tok-dedup',
+      user: {
+        id: 'u-1',
+        email: 'u1@example.com',
+        username: 'u1_sync',
+        globalRole: 'USER',
+        emailVerified: true,
+        mfaEnabled: false,
+        displayName: 'Sync One',
+        avatarUrl: null,
+      },
+    });
+
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ tracks: [{ id: 't1' }] }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const [r1, r2] = await Promise.all([
+      apiRequest<{ tracks: Array<{ id: string }> }>('/discover/trending'),
+      apiRequest<{ tracks: Array<{ id: string }> }>('/discover/trending'),
+    ]);
+    expect(r1.tracks[0]?.id).toBe('t1');
+    expect(r2.tracks[0]?.id).toBe('t1');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // Verify stale sync sequence rejection in ListeningRoomPage
+    const listeners: Record<string, (payload: unknown) => void> = {};
+    const emitMock = vi.fn((event: string, _payload: unknown, ack?: (res: unknown) => void) => {
+      if (event === 'room:join' && ack) {
+        ack({
+          ok: true,
+          data: {
+            status: 'ACTIVE',
+            roomRole: 'LISTENER',
+            details: {
+              id: 'room-seq-1',
+              title: 'Seq Test Room',
+              mode: 'WATCH_TOGETHER',
+              visibility: 'PUBLIC',
+              inviteCode: 'SEQ12345',
+              hostId: 'u-host',
+              maxParticipants: 20,
+              participants: [],
+              queueItems: [],
+              playbackState: {
+                roomId: 'room-seq-1',
+                epoch: 1,
+                sequenceId: 5,
+                status: 'PAUSED',
+                basePositionMs: 10_000,
+                serverTimestampMs: Date.now(),
+                playbackRate: 1,
+                mediaRef: {
+                  id: 'vid-new',
+                  provider: 'SAMPLE_CC',
+                  externalId: 'cc-new',
+                  mediaType: 'TRACK',
+                  title: 'Current Track Sequence 5',
+                  artistName: 'Commons',
+                  durationMs: 120_000,
+                  streamUrl: 'https://cdn.example.com/a.mp3',
+                },
+              },
+            },
+            recentChatWindow: [],
+          },
+        });
+      }
+    });
+
+    const fakeSocket = {
+      emit: emitMock,
+      on: vi.fn((ev: string, cb: (p: unknown) => void) => {
+        listeners[ev] = cb;
+      }),
+      off: vi.fn(),
+      connected: true,
+    };
+    vi.spyOn(socketManager, 'connect').mockReturnValue(fakeSocket as never);
+    vi.spyOn(socketManager, 'getSocket').mockReturnValue(fakeSocket as never);
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify({ trendingTracks: [], playlists: [] }), { status: 200 })),
+    );
+
+    render(
+      <MemoryRouter initialEntries={['/rooms/room-seq-1']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole('heading', { name: /Current Track Sequence 5/i })).toBeInTheDocument();
+
+    // Emit stale sequenceId=3 (<5) — must be ignored cleanly
+    await act(async () => {
+      listeners['sync:state']?.({
+        roomId: 'room-seq-1',
+        epoch: 1,
+        sequenceId: 3,
+        status: 'PLAYING',
+        basePositionMs: 0,
+        serverTimestampMs: Date.now(),
+        playbackRate: 1,
+        mediaRef: {
+          id: 'vid-stale',
+          provider: 'SAMPLE_CC',
+          externalId: 'cc-stale',
+          mediaType: 'TRACK',
+          title: 'Stale Rejected Track',
+          artistName: 'Old',
+          durationMs: 120_000,
+          streamUrl: 'https://cdn.example.com/old.mp3',
+        },
+      });
+    });
+
+    expect(screen.queryByText(/Stale Rejected Track/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Current Track Sequence 5/i })).toBeInTheDocument();
+  });
+
+  it('schedules future YouTube playback cleanly when scheduledAtServerMs is ahead of server clock', async () => {
+    vi.useFakeTimers();
+    const playVideo = vi.fn();
+    let currentState = 2;
+    const mockPlayer = {
+      playVideo: () => {
+        currentState = 1;
+        playVideo();
+      },
+      pauseVideo: vi.fn(),
+      seekTo: vi.fn(),
+      loadVideoById: vi.fn(),
+      cueVideoById: vi.fn(),
+      setVolume: vi.fn(),
+      mute: vi.fn(),
+      unMute: vi.fn(),
+      getCurrentTime: () => 0,
+      getDuration: () => 180,
+      getPlayerState: () => currentState,
+      destroy: vi.fn(),
+    };
+    (window as unknown as { YT?: unknown }).YT = {
+      Player: vi.fn(function (_el: HTMLElement | string, opts: { events?: { onReady?: (e: { target: unknown }) => void } }) {
+        queueMicrotask(() => opts.events?.onReady?.({ target: mockPlayer }));
+        return mockPlayer;
+      }),
+    };
+
+    try {
+      const baseNow = Date.now();
+      const { rerender } = render(
+        <YouTubeEmbedPlayer
+          videoId="jfKfPfyJRdk"
+          title="Scheduled Track"
+          isPlaying={false}
+          scheduledAtServerMs={null}
+          getEstimatedServerNow={() => baseNow}
+        />,
+      );
+
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(playVideo).not.toHaveBeenCalled();
+
+      rerender(
+        <YouTubeEmbedPlayer
+          videoId="jfKfPfyJRdk"
+          title="Scheduled Track"
+          isPlaying={true}
+          scheduledAtServerMs={baseNow + 250}
+          getEstimatedServerNow={() => baseNow}
+        />,
+      );
+
+      // Should wait for scheduled timestamp rather than playing immediately
+      expect(playVideo).not.toHaveBeenCalled();
+      await act(async () => {
+        vi.advanceTimersByTime(260);
+      });
+      expect(playVideo).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
       delete (window as unknown as { YT?: unknown }).YT;
     }
   });

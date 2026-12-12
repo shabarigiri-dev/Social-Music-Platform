@@ -130,14 +130,25 @@ describe('Social Music & Watch-Together Platform — API & Security Integration'
     const noCsrf = await request(bundle.app).post('/api/v1/auth/refresh').set('Cookie', cookies);
     expect(noCsrf.status).toBe(403);
 
-    // Valid CSRF header -> 200 + rotated access token
+    // Valid CSRF header -> 200 + rotated access token + preferences/unread count
     const refreshed = await request(bundle.app)
       .post('/api/v1/auth/refresh')
       .set('Cookie', cookies)
       .set('X-CSRF-Protection', '1');
     expect(refreshed.status).toBe(200);
     expect(typeof refreshed.body.accessToken).toBe('string');
+    expect(typeof refreshed.body.unreadNotifications).toBe('number');
+    expect(refreshed.body.user?.preferences).toBeTruthy();
     aliceToken = refreshed.body.accessToken;
+
+    // Aggregated home dashboard endpoint replaces 5 separate startup requests
+    const home = await request(bundle.app)
+      .get('/api/v1/discover/home')
+      .set('Authorization', `Bearer ${aliceToken}`);
+    expect(home.status).toBe(200);
+    expect(home.body.homeBundle).toBe(true);
+    expect(Array.isArray(home.body.tracks)).toBe(true);
+    expect(Array.isArray(home.body.providers)).toBe(true);
 
     const bobLogin = await request(bundle.app).post('/api/v1/auth/login').send({
       identifier: BOB_USER,

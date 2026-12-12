@@ -20,11 +20,23 @@ import {
 } from '../../common/security/crypto';
 import type { IEphemeralStore } from '../../common/storage/ephemeralStore';
 import type { IEmailAdapter } from '../../integrations/email/emailAdapter';
+import { invalidateAuthAccountCache } from '../../common/middleware/auth';
 import { env } from '../../config/env';
+
+const PROFILE_SESSION_SELECT = {
+  displayName: true,
+  avatarUrl: true,
+  theme: true,
+  defaultVolume: true,
+  reducedMotion: true,
+  captionsEnabled: true,
+  hideFloatingReactions: true,
+} as const;
 
 export interface AuthSessionResult {
   accessToken: string;
   refreshToken: string;
+  unreadNotifications: number;
   user: {
     id: string;
     email: string;
@@ -34,6 +46,13 @@ export interface AuthSessionResult {
     mfaEnabled: boolean;
     displayName: string;
     avatarUrl: string | null;
+    preferences?: {
+      theme?: 'DARK' | 'LIGHT';
+      defaultVolume?: number;
+      reducedMotion?: boolean;
+      captionsEnabled?: boolean;
+      hideFloatingReactions?: boolean;
+    } | null;
   };
 }
 
@@ -50,18 +69,10 @@ export class AuthService {
   ) {}
 
   private async issueSession(
-    account: {
-      id: string;
-      email: string;
-      username: string;
-      globalRole: 'USER' | 'PLATFORM_MOD' | 'PLATFORM_ADMIN';
-      emailVerified: boolean;
-      mfaEnabled: boolean;
-      displayName: string;
-      avatarUrl: string | null;
-    },
+    account: AuthSessionResult['user'],
     meta: { userAgent?: string; ip?: string },
     existingFamily?: string,
+    extraPromise?: Promise<unknown>,
   ): Promise<AuthSessionResult> {
     const prisma = databaseBoundary.getClient();
     const rawRefresh = generateOpaqueToken(32);
@@ -69,16 +80,22 @@ export class AuthService {
     const tokenFamily = existingFamily ?? crypto.randomUUID();
     const expiresAt = new Date(Date.now() + env.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000);
 
-    await prisma.sessionToken.create({
-      data: {
-        accountId: account.id,
-        tokenFamily,
-        tokenHash,
-        userAgent: meta.userAgent?.slice(0, 250) ?? null,
-        ipHash: meta.ip ? sha256Hex(meta.ip) : null,
-        expiresAt,
-      },
-    });
+    const [, unreadNotifications] = await Promise.all([
+      prisma.sessionToken.create({
+        data: {
+          accountId: account.id,
+          tokenFamily,
+          tokenHash,
+          userAgent: meta.userAgent?.slice(0, 250) ?? null,
+          ipHash: meta.ip ? sha256Hex(meta.ip) : null,
+          expiresAt,
+        },
+      }),
+      prisma.notification.count({
+        where: { recipientId: account.id, isRead: false },
+      }),
+      ...(extraPromise ? [extraPromise] : []),
+    ]);
 
     const accessToken = signAccessToken({
       sub: account.id,
@@ -90,6 +107,7 @@ export class AuthService {
     return {
       accessToken,
       refreshToken: rawRefresh,
+      unreadNotifications,
       user: account,
     };
   }
@@ -209,12 +227,21 @@ export class AuthService {
     const prisma = databaseBoundary.getClient();
     const id = input.identifier.trim();
 
-    const account = await prisma.account.findFirst({
-      where: {
-        OR: [{ email: id.toLowerCase() }, { username: id }],
-      },
-      include: {
-        profile: { select: { displayName: true, avatarUrl: true } },
+    // Direct unique-index lookup avoids composite OR table/index scans
+    const account = await prisma.account.findUnique({
+      where: id.includes('@') ? { email: id.toLowerCase() } : { username: id },
+      select: {
+        id: true,
+        email: true,
+        username: true,
+        passwordHash: true,
+        globalRole: true,
+        accountStatus: true,
+        emailVerified: true,
+        mfaEnabled: true,
+        mfaSecretEnc: true,
+        suspendedUntil: true,
+        profile: { select: PROFILE_SESSION_SELECT },
       },
     });
 
@@ -250,6 +277,7 @@ export class AuthService {
         where: { id: account.id },
         data: { accountStatus: 'ACTIVE', suspendedUntil: null },
       });
+      invalidateAuthAccountCache(account.id);
     }
 
     if (account.mfaEnabled && account.mfaSecretEnc) {
@@ -271,6 +299,7 @@ export class AuthService {
         mfaEnabled: account.mfaEnabled,
         displayName: account.profile?.displayName ?? account.username,
         avatarUrl: account.profile?.avatarUrl ?? null,
+        preferences: account.profile ?? null,
       },
       meta,
     );
@@ -294,7 +323,7 @@ export class AuthService {
     const prisma = databaseBoundary.getClient();
     const account = await prisma.account.findUnique({
       where: { id: accountId },
-      include: { profile: { select: { displayName: true, avatarUrl: true } } },
+      include: { profile: { select: PROFILE_SESSION_SELECT } },
     });
     if (!account || !account.mfaEnabled || !account.mfaSecretEnc) {
       throw new UnauthorizedError('MFA verification unavailable');
@@ -316,6 +345,7 @@ export class AuthService {
         mfaEnabled: account.mfaEnabled,
         displayName: account.profile?.displayName ?? account.username,
         avatarUrl: account.profile?.avatarUrl ?? null,
+        preferences: account.profile ?? null,
       },
       meta,
     );
@@ -333,9 +363,22 @@ export class AuthService {
 
     const stored = await prisma.sessionToken.findUnique({
       where: { tokenHash },
-      include: {
+      select: {
+        id: true,
+        tokenFamily: true,
+        expiresAt: true,
+        revokedAt: true,
         account: {
-          include: { profile: { select: { displayName: true, avatarUrl: true } } },
+          select: {
+            id: true,
+            email: true,
+            username: true,
+            globalRole: true,
+            accountStatus: true,
+            emailVerified: true,
+            mfaEnabled: true,
+            profile: { select: PROFILE_SESSION_SELECT },
+          },
         },
       },
     });
@@ -357,7 +400,8 @@ export class AuthService {
       throw new ForbiddenError('Account is not active');
     }
 
-    await prisma.sessionToken.update({
+    // Revoke previous token in parallel with new session issuance
+    const revokePrevious = prisma.sessionToken.update({
       where: { id: stored.id },
       data: { revokedAt: new Date() },
     });
@@ -372,9 +416,11 @@ export class AuthService {
         mfaEnabled: stored.account.mfaEnabled,
         displayName: stored.account.profile?.displayName ?? stored.account.username,
         avatarUrl: stored.account.profile?.avatarUrl ?? null,
+        preferences: stored.account.profile ?? null,
       },
       meta,
       stored.tokenFamily,
+      revokePrevious,
     );
   }
 
@@ -460,6 +506,7 @@ export class AuthService {
         },
       });
     });
+    invalidateAuthAccountCache(record.accountId);
 
     return { verified: true };
   }
@@ -541,6 +588,7 @@ export class AuthService {
         data: { actorId: record.accountId, actionType: 'AUTH_PASSWORD_RESET', targetType: 'Account', targetId: record.accountId },
       });
     });
+    invalidateAuthAccountCache(record.accountId);
 
     return { message: 'Password reset complete; please sign in.' };
   }
@@ -572,6 +620,7 @@ export class AuthService {
         data: { actorId: accountId, actionType: 'AUTH_PASSWORD_CHANGED', targetType: 'Account', targetId: accountId },
       });
     });
+    invalidateAuthAccountCache(accountId);
 
     await this.emailAdapter.send({
       to: account.email,
@@ -725,6 +774,7 @@ export class AuthService {
       });
       await tx.account.delete({ where: { id: accountId } });
     });
+    invalidateAuthAccountCache(accountId);
 
     return { deleted: true };
   }

@@ -32,9 +32,9 @@ import {
 } from 'lucide-react';
 import { ApiError, apiRequest } from '../../core/api/client';
 import { useAuthStore } from '../../core/store/useAuthStore';
-import { type MediaTrack, usePlayerStore } from '../../core/store/usePlayerStore';
-import { socketManager } from '../../core/realtime/socketClient';
-import { EmptyState, ErrorBanner, LoadingSkeleton } from '../../shared/components/UIPrimitives';
+import { usePlayerStore, type MediaTrack } from '../../core/store/usePlayerStore';
+import { socketManager, type SyncTelemetry } from '../../core/realtime/socketClient';
+import { EmptyState, ErrorBanner, InlineProgress, LoadingSkeleton } from '../../shared/components/UIPrimitives';
 import { YouTubeEmbedPlayer } from '../../shared/components/YouTubeEmbedPlayer';
 
 interface RoomParticipant {
@@ -62,8 +62,24 @@ interface PlaybackStatePayload {
   status: 'PLAYING' | 'PAUSED' | 'ENDED';
   basePositionMs: number;
   serverTimestampMs: number;
+  scheduledAtServerMs?: number;
+  serverNowMs?: number;
   playbackRate: number;
   expectedPositionMs?: number;
+  lastAction?: string;
+}
+
+function computeAuthoritativeExpectedMs(state: PlaybackStatePayload, nowMs: number): number {
+  if (state.status !== 'PLAYING') {
+    return state.basePositionMs;
+  }
+  const effectiveStart = Math.max(state.serverTimestampMs, state.scheduledAtServerMs ?? state.serverTimestampMs);
+  const elapsed = Math.max(0, nowMs - effectiveStart);
+  const computed = Math.floor(state.basePositionMs + elapsed * (state.playbackRate || 1));
+  if (state.mediaRef && state.mediaRef.durationMs > 0) {
+    return Math.min(computed, state.mediaRef.durationMs);
+  }
+  return computed;
 }
 
 interface RoomDetails {
@@ -165,18 +181,18 @@ export function CreateRoomPage() {
     <div className="mx-auto max-w-2xl space-y-6">
       <div>
         <h1 className="flex items-center gap-2 text-2xl font-bold">
-          <Radio className="h-6 w-6 text-indigo-400" /> Create Listening or Watch Room
+          <Radio className="h-6 w-6 text-[var(--color-primary)]" /> Create Listening or Watch Room
         </h1>
-        <p className="mt-1 text-sm text-slate-400">
+        <p className="mt-1 text-sm text-[var(--color-muted)]">
           Host synchronized Creative Commons audio or video sessions with live chat and queue controls.
         </p>
       </div>
 
       {error && <ErrorBanner message={error} />}
 
-      <form onSubmit={handleSubmit} className="space-y-4 rounded-3xl border border-slate-800 bg-slate-900/70 p-6">
+      <form onSubmit={handleSubmit} className="ss-surface space-y-4 p-5 sm:p-6">
         <div>
-          <label htmlFor="room-title" className="block text-xs font-medium text-slate-300">
+          <label htmlFor="room-title" className="block text-xs font-medium text-[var(--color-muted)]">
             Room Title
           </label>
           <input
@@ -187,12 +203,12 @@ export function CreateRoomPage() {
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="Friday Synthwave & Chill"
-            className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white"
+            className="ss-input mt-1"
           />
         </div>
 
         <div>
-          <label htmlFor="room-desc" className="block text-xs font-medium text-slate-300">
+          <label htmlFor="room-desc" className="block text-xs font-medium text-[var(--color-muted)]">
             Description (optional)
           </label>
           <textarea
@@ -202,17 +218,17 @@ export function CreateRoomPage() {
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             placeholder="Curated Creative Commons tracks, open requests welcome."
-            className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white"
+            className="ss-textarea mt-1"
           />
         </div>
 
         <div className="grid gap-4 sm:grid-cols-3">
           <div>
-            <label className="block text-xs font-medium text-slate-300">Room Mode</label>
+            <label className="block text-xs font-medium text-[var(--color-muted)]">Room Mode</label>
             <select
               value={mode}
               onChange={(e) => setMode(e.target.value as typeof mode)}
-              className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+              className="ss-select mt-1"
             >
               <option value="MUSIC">Music Listening</option>
               <option value="WATCH_TOGETHER">Watch Together</option>
@@ -220,11 +236,11 @@ export function CreateRoomPage() {
             </select>
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-300">Visibility</label>
+            <label className="block text-xs font-medium text-[var(--color-muted)]">Visibility</label>
             <select
               value={visibility}
               onChange={(e) => setVisibility(e.target.value as typeof visibility)}
-              className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+              className="ss-select mt-1"
             >
               <option value="PUBLIC">Public Directory</option>
               <option value="FRIENDS_ONLY">Friends Only</option>
@@ -232,11 +248,11 @@ export function CreateRoomPage() {
             </select>
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-300">Queue Policy</label>
+            <label className="block text-xs font-medium text-[var(--color-muted)]">Queue Policy</label>
             <select
               value={queuePolicy}
               onChange={(e) => setQueuePolicy(e.target.value as typeof queuePolicy)}
-              className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+              className="ss-select mt-1"
             >
               <option value="COLLABORATIVE">Collaborative</option>
               <option value="HOST_ONLY">Host &amp; Co-Host Only</option>
@@ -246,7 +262,7 @@ export function CreateRoomPage() {
 
         <div className="grid gap-4 sm:grid-cols-3">
           <div>
-            <label htmlFor="room-passcode" className="block text-xs font-medium text-slate-300">
+            <label htmlFor="room-passcode" className="block text-xs font-medium text-[var(--color-muted)]">
               Passcode (optional)
             </label>
             <input
@@ -257,11 +273,11 @@ export function CreateRoomPage() {
               value={passcode}
               onChange={(e) => setPasscode(e.target.value)}
               placeholder="4+ chars"
-              className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+              className="ss-input mt-1"
             />
           </div>
           <div>
-            <label htmlFor="room-max" className="block text-xs font-medium text-slate-300">
+            <label htmlFor="room-max" className="block text-xs font-medium text-[var(--color-muted)]">
               Max Participants
             </label>
             <input
@@ -271,11 +287,11 @@ export function CreateRoomPage() {
               max={200}
               value={maxParticipants}
               onChange={(e) => setMaxParticipants(Number(e.target.value))}
-              className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+              className="ss-input mt-1"
             />
           </div>
           <div>
-            <label htmlFor="room-tags" className="block text-xs font-medium text-slate-300">
+            <label htmlFor="room-tags" className="block text-xs font-medium text-[var(--color-muted)]">
               Tags (comma separated)
             </label>
             <input
@@ -283,7 +299,7 @@ export function CreateRoomPage() {
               type="text"
               value={tagsText}
               onChange={(e) => setTagsText(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+              className="ss-input mt-1"
             />
           </div>
         </div>
@@ -291,7 +307,7 @@ export function CreateRoomPage() {
         <button
           type="submit"
           disabled={submitting}
-          className="w-full rounded-xl bg-indigo-500 py-3 text-sm font-semibold text-white hover:bg-indigo-400 disabled:opacity-50"
+          className="ss-btn ss-btn-primary w-full py-3"
         >
           {submitting ? 'Launching Room...' : 'Launch Room'}
         </button>
@@ -351,15 +367,15 @@ export function JoinRoomPage() {
     <div className="mx-auto max-w-3xl space-y-8">
       <div>
         <h1 className="text-2xl font-bold">Join a Listening or Watch Room</h1>
-        <p className="mt-1 text-sm text-slate-400">Enter a room invite code or hop into any open community room below.</p>
+        <p className="mt-1 text-sm text-[var(--color-muted)]">Enter a room invite code or hop into any open community room below.</p>
       </div>
 
       {error && <ErrorBanner message={error} />}
 
-      <form onSubmit={handleJoinByCode} className="space-y-4 rounded-3xl border border-slate-800 bg-slate-900/70 p-6">
+      <form onSubmit={handleJoinByCode} className="ss-surface space-y-4 p-5 sm:p-6">
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
-            <label htmlFor="join-code" className="block text-xs font-medium text-slate-300">
+            <label htmlFor="join-code" className="block text-xs font-medium text-[var(--color-muted)]">
               Invite Code
             </label>
             <input
@@ -369,11 +385,11 @@ export function JoinRoomPage() {
               value={inviteCode}
               onChange={(e) => setInviteCode(e.target.value)}
               placeholder="e.g. A1B2C3D4E5"
-              className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 font-mono text-sm uppercase text-white"
+              className="ss-input mt-1 font-mono uppercase"
             />
           </div>
           <div>
-            <label htmlFor="join-passcode" className="block text-xs font-medium text-slate-300">
+            <label htmlFor="join-passcode" className="block text-xs font-medium text-[var(--color-muted)]">
               Room Passcode (if protected)
             </label>
             <input
@@ -382,14 +398,14 @@ export function JoinRoomPage() {
               value={passcode}
               onChange={(e) => setPasscode(e.target.value)}
               placeholder="Optional"
-              className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white"
+              className="ss-input mt-1"
             />
           </div>
         </div>
         <button
           type="submit"
           disabled={joining}
-          className="rounded-xl bg-indigo-500 px-6 py-2.5 text-sm font-semibold text-white hover:bg-indigo-400 disabled:opacity-50"
+          className="ss-btn ss-btn-primary px-6"
         >
           {joining ? 'Checking...' : 'Join Room'}
         </button>
@@ -404,7 +420,7 @@ export function JoinRoomPage() {
             title="No live rooms currently open"
             description="Start your own listening room and invite your friends."
             action={
-              <Link to="/rooms/new" className="rounded-xl bg-indigo-500 px-4 py-2 text-xs font-semibold text-white">
+              <Link to="/rooms/new" className="ss-btn ss-btn-primary text-xs">
                 Create Room
               </Link>
             }
@@ -415,15 +431,15 @@ export function JoinRoomPage() {
               <Link
                 key={r.id}
                 to={`/rooms/${r.id}`}
-                className="flex items-center justify-between rounded-2xl border border-slate-800 bg-slate-900/60 p-4 hover:border-indigo-500/40"
+                className="ss-card-interactive flex items-center justify-between gap-3 p-4"
               >
-                <div>
-                  <p className="font-semibold text-white">{r.title}</p>
-                  <p className="text-xs text-slate-400">
+                <div className="min-w-0">
+                  <p className="truncate font-semibold text-[var(--color-text)]">{r.title}</p>
+                  <p className="truncate text-xs text-[var(--color-muted)]">
                     {r.mode} • Code {r.inviteCode}
                   </p>
                 </div>
-                <span className="rounded-full bg-indigo-500/15 px-3 py-1 text-xs font-semibold text-indigo-300">
+                <span className="ss-badge ss-badge-live shrink-0">
                   {r._count?.participants ?? 1} listening
                 </span>
               </Link>
@@ -440,14 +456,23 @@ export function ListeningRoomPage() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const user = useAuthStore((s) => s.user);
+  const accessToken = useAuthStore((s) => s.accessToken);
   const pushToast = useAuthStore((s) => s.pushToast);
 
   const player = usePlayerStore();
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const lastAppliedSyncRef = useRef<{ epoch: number; sequenceId: number } | null>(null);
+  const hasJoinedOnceRef = useRef(false);
+  const joinInFlightRef = useRef(false);
+  const hasDisconnectedRef = useRef(false);
+  const scheduledPlaybackTimerRef = useRef<number | null>(null);
+  const playbackRef = useRef<PlaybackStatePayload | null>(null);
 
   const [room, setRoom] = useState<RoomDetails | null>(null);
   const [roomRole, setRoomRole] = useState<'HOST' | 'CO_HOST' | 'LISTENER'>('LISTENER');
   const [playback, setPlayback] = useState<PlaybackStatePayload | null>(null);
+  const [measuredDriftMs, setMeasuredDriftMs] = useState<number>(0);
+  const [syncTelemetry, setSyncTelemetry] = useState<SyncTelemetry>(() => socketManager.getSyncTelemetry());
   const [joinStatus, setJoinStatus] = useState<'CONNECTING' | 'PENDING_APPROVAL' | 'ACTIVE' | 'ERROR'>('CONNECTING');
   const [error, setError] = useState<string | null>(null);
 
@@ -476,17 +501,81 @@ export function ListeningRoomPage() {
 
   const isHostOrCohost = roomRole === 'HOST' || roomRole === 'CO_HOST' || room?.hostId === user?.id;
 
+  const requestAuthoritativeResync = useCallback(() => {
+    const socket = socketManager.getSocket();
+    if (!socket) return;
+    socket.emit(
+      'sync:request_state',
+      { roomId },
+      (ack?: {
+        ok: boolean;
+        data?: {
+          roomRole?: 'HOST' | 'CO_HOST' | 'LISTENER';
+          playbackState?: PlaybackStatePayload;
+          queueItems?: RoomQueueItem[];
+          participants?: RoomParticipant[];
+          hostId?: string;
+        };
+      }) => {
+        if (!ack?.ok || !ack.data) {
+          return;
+        }
+        setJoinStatus('ACTIVE');
+        if (ack.data.roomRole) setRoomRole(ack.data.roomRole);
+        setRoom((prev) =>
+          prev
+            ? {
+                ...prev,
+                hostId: ack.data?.hostId ?? prev.hostId,
+                queueItems: ack.data?.queueItems ?? prev.queueItems,
+                participants: ack.data?.participants ?? prev.participants,
+              }
+            : prev,
+        );
+        if (ack.data.playbackState) {
+          lastAppliedSyncRef.current = null;
+          setPlayback(ack.data.playbackState);
+          playbackRef.current = ack.data.playbackState;
+        }
+      },
+    );
+  }, [roomId]);
+
   const syncAudioStoreWithRoom = useCallback(
-    (state: PlaybackStatePayload) => {
+    (state: PlaybackStatePayload, opts?: { force?: boolean }) => {
+      const prevSync = lastAppliedSyncRef.current;
+      if (!opts?.force && prevSync) {
+        if (
+          state.epoch < prevSync.epoch ||
+          (state.epoch === prevSync.epoch && state.sequenceId <= prevSync.sequenceId)
+        ) {
+          // Reject duplicate or out-of-order stale sync packets cleanly
+          return;
+        }
+        if (state.epoch === prevSync.epoch && state.sequenceId > prevSync.sequenceId + 1) {
+          // Missed intermediate packet: pull latest queue/participants in parallel
+          requestAuthoritativeResync();
+        }
+      }
+      lastAppliedSyncRef.current = { epoch: state.epoch, sequenceId: state.sequenceId };
+      playbackRef.current = state;
       setPlayback(state);
+
+      if (scheduledPlaybackTimerRef.current !== null) {
+        window.clearTimeout(scheduledPlaybackTimerRef.current);
+        scheduledPlaybackTimerRef.current = null;
+      }
+
       const track = state.mediaRef;
       if (!track) return;
 
+      const estNow = socketManager.getEstimatedServerNow();
+      const scheduledStart = Math.max(state.serverTimestampMs, state.scheduledAtServerMs ?? state.serverTimestampMs);
+      const leadWaitMs = state.status === 'PLAYING' ? Math.max(0, Math.min(1200, scheduledStart - estNow)) : 0;
       const expectedMs =
-        state.expectedPositionMs ??
-        (state.status === 'PLAYING'
-          ? state.basePositionMs + Math.max(0, socketManager.getEstimatedServerNow() - state.serverTimestampMs)
-          : state.basePositionMs);
+        state.expectedPositionMs !== undefined && leadWaitMs === 0
+          ? state.expectedPositionMs
+          : computeAuthoritativeExpectedMs(state, estNow);
 
       if (track.mediaType === 'VIDEO') {
         player.setRoomSync(roomId, 'SYNCED');
@@ -497,11 +586,18 @@ export function ListeningRoomPage() {
         }
         const el = videoRef.current;
         if (el) {
-          if (Math.abs(el.currentTime * 1000 - expectedMs) > 1500) {
+          el.playbackRate = 1.0;
+          if (Math.abs(el.currentTime * 1000 - expectedMs) > 400) {
             el.currentTime = expectedMs / 1000;
           }
           if (state.status === 'PLAYING') {
-            void el.play().catch(() => player.setAutoplayBlocked(true));
+            if (leadWaitMs > 20) {
+              scheduledPlaybackTimerRef.current = window.setTimeout(() => {
+                void el.play().catch(() => player.setAutoplayBlocked(true));
+              }, leadWaitMs);
+            } else {
+              void el.play().catch(() => player.setAutoplayBlocked(true));
+            }
           } else {
             el.pause();
           }
@@ -514,16 +610,25 @@ export function ListeningRoomPage() {
         store.playTrack(track);
       }
       store.setRoomSync(roomId, 'SYNCED');
-      store.setIsPlaying(state.status === 'PLAYING');
-      if (Math.abs(store.positionMs - expectedMs) > 1500) {
+      store.setPlaybackRate(1.0);
+      if (Math.abs(store.positionMs - expectedMs) > 400) {
         store.requestSeek(expectedMs);
       }
+      if (state.status === 'PLAYING' && leadWaitMs > 20) {
+        store.setIsPlaying(false);
+        scheduledPlaybackTimerRef.current = window.setTimeout(() => {
+          usePlayerStore.getState().setIsPlaying(true);
+        }, leadWaitMs);
+      } else {
+        store.setIsPlaying(state.status === 'PLAYING');
+      }
     },
-    [player, roomId],
+    [player, roomId, requestAuthoritativeResync],
   );
 
   const performJoin = useCallback(
     (pass?: string) => {
+      if (joinInFlightRef.current) return;
       const socket = socketManager.connect();
       if (!socket) {
         setJoinStatus('ERROR');
@@ -531,7 +636,10 @@ export function ListeningRoomPage() {
         return;
       }
 
-      setJoinStatus('CONNECTING');
+      joinInFlightRef.current = true;
+      if (!hasJoinedOnceRef.current) {
+        setJoinStatus('CONNECTING');
+      }
       setError(null);
       socket.emit(
         'room:join',
@@ -546,6 +654,7 @@ export function ListeningRoomPage() {
             recentChatWindow?: ChatMessageItem[];
           };
         }) => {
+          joinInFlightRef.current = false;
           if (!ack?.ok || !ack.data) {
             setJoinStatus('ERROR');
             setError(ack?.message ?? 'Could not join room.');
@@ -555,11 +664,13 @@ export function ListeningRoomPage() {
             setJoinStatus('PENDING_APPROVAL');
             return;
           }
+          hasJoinedOnceRef.current = true;
+          hasDisconnectedRef.current = false;
           setJoinStatus('ACTIVE');
           if (ack.data.roomRole) setRoomRole(ack.data.roomRole);
           if (ack.data.details) {
             setRoom(ack.data.details);
-            syncAudioStoreWithRoom(ack.data.details.playbackState);
+            syncAudioStoreWithRoom(ack.data.details.playbackState, { force: true });
           }
           if (ack.data.recentChatWindow) {
             setChatMessages(ack.data.recentChatWindow);
@@ -610,7 +721,10 @@ export function ListeningRoomPage() {
     return () => window.clearTimeout(timer);
   }, [ytSearchQuery]);
 
-  // Periodic room playback drift correction loop (FR-ROOM-006)
+  // Subscribe to NTP clock calibration telemetry cleanly
+  useEffect(() => socketManager.subscribeTelemetry(setSyncTelemetry), []);
+
+  // Precision room playback drift measurement, gradual rate correction & bounded seek loop (750ms cadence)
   useEffect(() => {
     if (joinStatus !== 'ACTIVE' || !playback || playback.status !== 'PLAYING' || !playback.mediaRef) {
       return;
@@ -619,34 +733,51 @@ export function ListeningRoomPage() {
     if (track.provider === 'VIMEO') {
       return;
     }
-    const timer = setInterval(() => {
-      const expectedMs =
-        playback.basePositionMs +
-        Math.max(0, socketManager.getEstimatedServerNow() - playback.serverTimestampMs) *
-          (playback.playbackRate || 1);
+    const timer = window.setInterval(() => {
+      const expectedMs = computeAuthoritativeExpectedMs(playback, socketManager.getEstimatedServerNow());
       if (track.provider === 'YOUTUBE') {
         setRoomExpectedPosMs(expectedMs);
         return;
       }
       if (track.mediaType === 'VIDEO') {
         const el = videoRef.current;
-        if (el && Math.abs(el.currentTime * 1000 - expectedMs) > 1500) {
+        if (!el) return;
+        const driftMs = el.currentTime * 1000 - expectedMs;
+        setMeasuredDriftMs(Math.round(Math.abs(driftMs)));
+        if (Math.abs(driftMs) > 450) {
+          el.playbackRate = 1.0;
           el.currentTime = expectedMs / 1000;
+        } else if (Math.abs(driftMs) > 80) {
+          // Gradual playback-rate catch-up avoids audible seek skips
+          el.playbackRate = driftMs < 0 ? 1.03 : 0.97;
+        } else if (el.playbackRate !== 1.0) {
+          el.playbackRate = 1.0;
         }
       } else {
         const store = usePlayerStore.getState();
-        if (Math.abs(store.positionMs - expectedMs) > 1500) {
+        const driftMs = store.positionMs - expectedMs;
+        setMeasuredDriftMs(Math.round(Math.abs(driftMs)));
+        if (Math.abs(driftMs) > 450) {
+          store.setPlaybackRate(1.0);
           store.requestSeek(expectedMs);
+        } else if (Math.abs(driftMs) > 80) {
+          store.setPlaybackRate(driftMs < 0 ? 1.03 : 0.97);
+        } else if (store.playbackRate !== 1.0) {
+          store.setPlaybackRate(1.0);
         }
       }
-    }, 2500);
-    return () => clearInterval(timer);
+    }, 750);
+    return () => window.clearInterval(timer);
   }, [joinStatus, playback]);
 
   useEffect(() => {
+    if (!accessToken) return;
     const socket = socketManager.connect();
     if (!socket) return;
 
+    hasJoinedOnceRef.current = false;
+    joinInFlightRef.current = false;
+    lastAppliedSyncRef.current = null;
     void Promise.resolve().then(() => performJoin(passcodePrompt));
 
     const onSyncState = (state: PlaybackStatePayload) => {
@@ -715,10 +846,18 @@ export function ListeningRoomPage() {
       pushToast('error', payload.message);
     };
     const onSocketDisconnect = () => {
+      hasDisconnectedRef.current = true;
       player.setRoomSync(roomId, 'RESYNCING');
     };
     const onSocketReconnect = () => {
-      void Promise.resolve().then(() => performJoin(passcodePrompt));
+      if (!hasJoinedOnceRef.current) {
+        void Promise.resolve().then(() => performJoin(passcodePrompt));
+        return;
+      }
+      if (hasDisconnectedRef.current) {
+        hasDisconnectedRef.current = false;
+        requestAuthoritativeResync();
+      }
     };
 
     socket.on('disconnect', onSocketDisconnect);
@@ -737,6 +876,9 @@ export function ListeningRoomPage() {
     socket.on('room:error', onRoomError);
 
     return () => {
+      if (scheduledPlaybackTimerRef.current !== null) {
+        window.clearTimeout(scheduledPlaybackTimerRef.current);
+      }
       socket.off('disconnect', onSocketDisconnect);
       socket.off('connect', onSocketReconnect);
       socket.off('sync:state', onSyncState);
@@ -753,14 +895,22 @@ export function ListeningRoomPage() {
       socket.off('room:error', onRoomError);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [roomId]);
+  }, [roomId, accessToken]);
 
-  const sendSyncCommand = (action: 'PLAY' | 'PAUSE' | 'SEEK' | 'LOAD_ITEM' | 'NEXT', extra?: { positionMs?: number; mediaRefId?: string }) => {
+  const sendSyncCommand = (
+    action: 'PLAY' | 'PAUSE' | 'SEEK' | 'LOAD_ITEM' | 'NEXT',
+    extra?: { positionMs?: number; mediaRefId?: string; queueItemId?: string },
+  ) => {
     const socket = socketManager.getSocket();
     if (!socket) return;
-    socket.emit('sync:command', { roomId, action, ...extra }, (ack: { ok: boolean; message?: string }) => {
-      if (!ack?.ok) pushToast('error', ack?.message ?? 'Playback action rejected');
-    });
+    const commandId = `cmd-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+    socket.emit(
+      'sync:command',
+      { roomId, action, commandId, leadMs: 160, ...extra },
+      (ack: { ok: boolean; message?: string }) => {
+        if (!ack?.ok) pushToast('error', ack?.message ?? 'Playback action rejected');
+      },
+    );
   };
 
   const addQueueTrack = (mediaRefId: string) => {
@@ -844,18 +994,23 @@ export function ListeningRoomPage() {
   );
 
   if (joinStatus === 'CONNECTING') {
-    return <LoadingSkeleton rows={5} />;
+    return (
+      <div className="space-y-4">
+        <InlineProgress label="Connecting synchronized listening room..." />
+        <LoadingSkeleton rows={3} />
+      </div>
+    );
   }
 
   if (joinStatus === 'PENDING_APPROVAL') {
     return (
-      <div className="mx-auto max-w-md rounded-3xl border border-slate-800 bg-slate-900/70 p-8 text-center">
-        <Lock className="mx-auto h-10 w-10 text-amber-400" />
+      <div className="ss-surface mx-auto max-w-md p-8 text-center">
+        <Lock className="mx-auto h-10 w-10 text-[var(--color-warning)]" />
         <h1 className="mt-4 text-xl font-bold">Waiting for Host Approval</h1>
-        <p className="mt-2 text-sm text-slate-400">
+        <p className="mt-2 text-sm text-[var(--color-muted)]">
           This room requires host permission before entering. Your screen will automatically update if admitted.
         </p>
-        <Link to="/dashboard" className="mt-5 inline-block rounded-xl border border-slate-700 px-4 py-2 text-xs">
+        <Link to="/dashboard" className="ss-btn ss-btn-secondary mt-5 inline-flex">
           Return to Dashboard
         </Link>
       </div>
@@ -866,21 +1021,17 @@ export function ListeningRoomPage() {
     return (
       <div className="mx-auto max-w-md space-y-4">
         <ErrorBanner message={error ?? 'Unable to connect to room'} />
-        <div className="rounded-2xl border border-slate-800 bg-slate-900 p-5 space-y-3">
-          <p className="text-xs text-slate-300">If this room requires a passcode, enter it below and retry:</p>
-          <div className="flex gap-2">
+        <div className="ss-card space-y-3 p-5">
+          <p className="text-xs text-[var(--color-muted)]">If this room requires a passcode, enter it below and retry:</p>
+          <div className="flex flex-wrap gap-2">
             <input
               type="password"
               value={passcodePrompt}
               onChange={(e) => setPasscodePrompt(e.target.value)}
               placeholder="Room passcode"
-              className="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+              className="ss-input flex-1"
             />
-            <button
-              type="button"
-              onClick={() => performJoin(passcodePrompt)}
-              className="rounded-xl bg-indigo-500 px-4 py-2 text-xs font-semibold text-white"
-            >
+            <button type="button" onClick={() => performJoin(passcodePrompt)} className="ss-btn ss-btn-primary">
               Retry Join
             </button>
           </div>
@@ -892,20 +1043,23 @@ export function ListeningRoomPage() {
   const activeMedia = playback?.mediaRef ?? null;
 
   return (
-    <div className="grid gap-6 lg:grid-cols-12">
+    <div className="grid gap-5 lg:grid-cols-12">
       {/* Left/Center Stage + Queue */}
-      <div className="space-y-6 lg:col-span-8">
-        <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300">
+      <div className="min-w-0 space-y-5 lg:col-span-8">
+        <header className="ss-surface flex flex-wrap items-center justify-between gap-3 p-4">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="ss-badge ss-badge-live">
                 {room.mode} • {room.visibility}
               </span>
-              <span className="rounded-full bg-indigo-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-300">
-                Role: {roomRole}
+              <span className="ss-badge ss-badge-accent">Role: {roomRole}</span>
+              <span className="ss-badge ss-badge-sync">
+                {player.roomSyncStatus === 'RESYNCING'
+                  ? 'RESYNCING...'
+                  : `SYNCED ±${measuredDriftMs}ms • RTT ${syncTelemetry.rttMs}ms`}
               </span>
             </div>
-            <h1 className="mt-1.5 text-xl font-bold text-white">{room.title}</h1>
+            <h1 className="mt-1.5 truncate text-xl font-bold">{room.title}</h1>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -915,17 +1069,17 @@ export function ListeningRoomPage() {
                 void navigator.clipboard?.writeText(`${window.location.origin}/rooms/join/${room.inviteCode}`);
                 pushToast('info', `Copied invite link (${room.inviteCode})`);
               }}
-              className="inline-flex items-center gap-1 rounded-xl border border-slate-700 px-3 py-1.5 font-medium hover:bg-slate-800"
+              className="ss-btn ss-btn-secondary min-h-8 px-2.5 py-1 text-xs"
             >
               <Copy className="h-3.5 w-3.5" /> {room.inviteCode}
             </button>
             <Link
               to={`/rooms/${room.id}/participants`}
-              className="inline-flex items-center gap-1 rounded-xl border border-slate-700 px-3 py-1.5 font-medium hover:bg-slate-800"
+              className="ss-btn ss-btn-secondary min-h-8 px-2.5 py-1 text-xs"
             >
-              <Users className="h-3.5 w-3.5" /> Participants ({room.participants.filter((p) => p.status === 'ACTIVE').length})
+              <Users className="h-3.5 w-3.5" /> Listeners ({room.participants.filter((p) => p.status === 'ACTIVE').length})
               {pendingKnocks.length > 0 && (
-                <span className="ml-1 rounded-full bg-amber-500 px-1.5 text-[10px] font-bold text-slate-950">
+                <span className="ml-1 rounded-full bg-[var(--color-warning)] px-1.5 text-[10px] font-bold text-[#080B18]">
                   {pendingKnocks.length}
                 </span>
               )}
@@ -934,15 +1088,15 @@ export function ListeningRoomPage() {
               <button
                 type="button"
                 onClick={() => setShowSettingsPanel(!showSettingsPanel)}
-                className="inline-flex items-center gap-1 rounded-xl border border-slate-700 px-3 py-1.5 font-medium hover:bg-slate-800"
+                className="ss-btn ss-btn-secondary min-h-8 px-2.5 py-1 text-xs"
               >
-                <Settings className="h-3.5 w-3.5" /> Room Rules
+                <Settings className="h-3.5 w-3.5" /> Rules
               </button>
             )}
             <button
               type="button"
               onClick={handleLeave}
-              className="inline-flex items-center gap-1 rounded-xl border border-slate-700 px-3 py-1.5 font-medium hover:bg-slate-800"
+              className="ss-btn ss-btn-secondary min-h-8 px-2.5 py-1 text-xs"
             >
               <LogOut className="h-3.5 w-3.5" /> Leave
             </button>
@@ -957,7 +1111,7 @@ export function ListeningRoomPage() {
                   .then(() => pushToast('success', 'Room report submitted'))
                   .catch((err) => pushToast('error', err instanceof ApiError ? err.message : 'Report failed'))
               }
-              className="inline-flex items-center gap-1 rounded-xl border border-rose-500/40 px-2.5 py-1.5 text-rose-300 hover:bg-rose-500/15"
+              className="ss-btn ss-btn-danger min-h-8 px-2.5 py-1 text-xs"
             >
               <Flag className="h-3.5 w-3.5" />
             </button>
@@ -965,7 +1119,7 @@ export function ListeningRoomPage() {
               <button
                 type="button"
                 onClick={handleCloseRoom}
-                className="rounded-xl bg-rose-600/80 px-3 py-1.5 font-semibold text-white hover:bg-rose-500"
+                className="ss-btn bg-[var(--color-danger)] px-3 py-1 text-xs text-white hover:opacity-90"
               >
                 End Room
               </button>
@@ -974,40 +1128,42 @@ export function ListeningRoomPage() {
         </header>
 
         {showSettingsPanel && isHostOrCohost && room.settings && (
-          <div className="grid gap-3 rounded-2xl border border-indigo-500/30 bg-slate-900 p-4 text-xs sm:grid-cols-2">
-            <label className="flex items-center justify-between rounded-xl bg-slate-950 p-3">
+          <div className="ss-surface grid gap-3 border-[var(--color-border-strong)] p-4 text-xs sm:grid-cols-2">
+            <label className="ss-subcard flex items-center justify-between p-3">
               <span>Lock room (block new entries)</span>
               <input
                 type="checkbox"
+                className="ss-checkbox"
                 checked={room.settings.isLocked}
                 onChange={(e) => updateRoomSetting({ isLocked: e.target.checked })}
               />
             </label>
-            <label className="flex items-center justify-between rounded-xl bg-slate-950 p-3">
+            <label className="ss-subcard flex items-center justify-between p-3">
               <span>Require knock approval</span>
               <input
                 type="checkbox"
+                className="ss-checkbox"
                 checked={room.settings.requireApproval}
                 onChange={(e) => updateRoomSetting({ requireApproval: e.target.checked })}
               />
             </label>
-            <div className="flex items-center justify-between rounded-xl bg-slate-950 p-3">
+            <div className="ss-subcard flex items-center justify-between gap-2 p-3">
               <span>Queue policy</span>
               <select
                 value={room.settings.queuePolicy}
                 onChange={(e) => updateRoomSetting({ queuePolicy: e.target.value })}
-                className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1"
+                className="ss-select w-auto px-2.5 py-1 text-xs"
               >
                 <option value="COLLABORATIVE">Collaborative</option>
                 <option value="HOST_ONLY">Host Only</option>
               </select>
             </div>
-            <div className="flex items-center justify-between rounded-xl bg-slate-950 p-3">
+            <div className="ss-subcard flex items-center justify-between gap-2 p-3">
               <span>Chat slow mode (sec)</span>
               <select
                 value={room.settings.slowModeSeconds}
                 onChange={(e) => updateRoomSetting({ slowModeSeconds: Number(e.target.value) })}
-                className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1"
+                className="ss-select w-auto px-2.5 py-1 text-xs"
               >
                 <option value={0}>Off</option>
                 <option value={3}>3s</option>
@@ -1019,12 +1175,12 @@ export function ListeningRoomPage() {
         )}
 
         {/* Sync Playback Stage */}
-        <section className="relative overflow-hidden rounded-3xl border border-slate-800 bg-slate-900/70 p-6">
+        <section className="ss-room-stage relative overflow-hidden p-4 sm:p-6">
           {floatingReactions.length > 0 && (
-            <div className="pointer-events-none absolute right-4 top-4 flex gap-2">
+            <div className="pointer-events-none mb-2 flex flex-wrap justify-end gap-2 sm:absolute sm:right-4 sm:top-4 sm:mb-0">
               {floatingReactions.map((r) => (
-                <span key={r.id} className="animate-bounce motion-reduce:animate-none rounded-full bg-slate-950/80 px-2.5 py-1 text-sm shadow">
-                  {r.emoji} <span className="text-[10px] text-slate-400">@{r.username}</span>
+                <span key={r.id} className="ss-subcard animate-bounce motion-reduce:animate-none rounded-full px-2.5 py-1 text-sm shadow">
+                  {r.emoji} <span className="text-[10px] text-[var(--color-muted)]">@{r.username}</span>
                 </span>
               ))}
             </div>
@@ -1032,9 +1188,9 @@ export function ListeningRoomPage() {
 
           {!activeMedia ? (
             <div className="py-10 text-center">
-              <Disc3 className="mx-auto h-12 w-12 text-slate-600" />
+              <Disc3 className="mx-auto h-12 w-12 text-[var(--color-muted)] opacity-60" />
               <h2 className="mt-3 text-base font-semibold">Stage Idle</h2>
-              <p className="mt-1 text-xs text-slate-400">
+              <p className="mt-1 text-xs text-[var(--color-muted)]">
                 Add a Creative Commons or Jamendo item to the queue below, then hit Play to sync everyone.
               </p>
             </div>
@@ -1048,9 +1204,12 @@ export function ListeningRoomPage() {
                     externalUrl={activeMedia.externalUrl}
                     isPlaying={playback?.status === 'PLAYING'}
                     expectedPositionMs={roomExpectedPosMs}
+                    scheduledAtServerMs={playback?.scheduledAtServerMs ?? null}
+                    getEstimatedServerNow={() => socketManager.getEstimatedServerNow()}
                     volume={player.volume}
                     muted={player.muted}
                     onProgress={(posMs, durMs) => player.setProgress(posMs, durMs || activeMedia.durationMs)}
+                    onDriftMeasure={(drift) => setMeasuredDriftMs(Math.abs(drift))}
                     onPlaybackChange={(playing, posMs) => {
                       if (isHostOrCohost) {
                         sendSyncCommand(playing ? 'PLAY' : 'PAUSE', { positionMs: posMs });
@@ -1095,21 +1254,21 @@ export function ListeningRoomPage() {
 
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div className="flex items-center gap-4">
-                  <div className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-2xl bg-slate-950">
+                  <div className="ss-art-thumb h-16 w-16">
                     {activeMedia.artworkUrl ? (
                       <img src={activeMedia.artworkUrl} alt={activeMedia.title} className="h-full w-full object-cover" />
                     ) : activeMedia.mediaType === 'VIDEO' ? (
-                      <Video className="h-7 w-7 text-indigo-400" />
+                      <Video className="h-7 w-7 text-[var(--color-secondary)]" />
                     ) : (
-                      <Disc3 className="h-7 w-7 text-indigo-400" />
+                      <Disc3 className="h-7 w-7 text-[var(--color-primary)]" />
                     )}
                   </div>
-                  <div>
-                    <span className="text-[11px] font-semibold uppercase tracking-wide text-emerald-400">
+                  <div className="min-w-0">
+                    <span className="ss-badge ss-badge-success">
                       {playback?.status} • {activeMedia.provider}
                     </span>
-                    <h2 className="text-lg font-bold text-white">{activeMedia.title}</h2>
-                    <p className="text-xs text-slate-400">
+                    <h2 className="mt-1 text-lg font-bold">{activeMedia.title}</h2>
+                    <p className="text-xs text-[var(--color-muted)]">
                       {activeMedia.artistName} • {formatMs(player.positionMs)} / {formatMs(activeMedia.durationMs)}
                     </p>
                   </div>
@@ -1124,13 +1283,17 @@ export function ListeningRoomPage() {
                       max={activeMedia.durationMs}
                       value={Math.min(player.positionMs, activeMedia.durationMs)}
                       onChange={(e) => sendSyncCommand('SEEK', { positionMs: Number(e.target.value) })}
-                      className="w-28 accent-indigo-500"
+                      className="ss-range w-28 sm:w-36"
                     />
                   )}
                   <button
                     type="button"
-                    onClick={() => syncAudioStoreWithRoom(playback!)}
-                    className="inline-flex items-center gap-1 rounded-xl border border-slate-700 px-3 py-1.5 text-xs hover:bg-slate-800"
+                    onClick={() => {
+                      socketManager.calibrateClock();
+                      requestAuthoritativeResync();
+                      if (playback) syncAudioStoreWithRoom(playback, { force: true });
+                    }}
+                    className="ss-btn ss-btn-secondary min-h-8 px-3 py-1.5 text-xs"
                   >
                     <RefreshCw className="h-3.5 w-3.5" /> Resync
                   </button>
@@ -1139,7 +1302,7 @@ export function ListeningRoomPage() {
                       <button
                         type="button"
                         onClick={() => sendSyncCommand(playback?.status === 'PLAYING' ? 'PAUSE' : 'PLAY')}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-500 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-400"
+                        className="ss-btn ss-btn-primary text-xs"
                       >
                         {playback?.status === 'PLAYING' ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
                         {playback?.status === 'PLAYING' ? 'Pause Sync' : 'Play Sync'}
@@ -1147,7 +1310,7 @@ export function ListeningRoomPage() {
                       <button
                         type="button"
                         onClick={() => sendSyncCommand('NEXT')}
-                        className="inline-flex items-center gap-1 rounded-xl border border-slate-700 px-3 py-2 text-xs font-semibold hover:bg-slate-800"
+                        className="ss-btn ss-btn-secondary text-xs"
                       >
                         <SkipForward className="h-4 w-4" /> Next
                       </button>
@@ -1160,24 +1323,24 @@ export function ListeningRoomPage() {
         </section>
 
         {/* Room Queue & Media Picker */}
-        <section className="rounded-3xl border border-slate-800 bg-slate-900/60 p-5 space-y-5">
+        <section className="ss-surface space-y-5 p-4 sm:p-5">
           <div className="flex items-center justify-between">
             <h2 className="text-base font-bold">Room Queue ({room.queueItems.length})</h2>
-            <span className="text-xs text-slate-400">Policy: {room.settings?.queuePolicy ?? 'COLLABORATIVE'}</span>
+            <span className="text-xs text-[var(--color-muted)]">Policy: {room.settings?.queuePolicy ?? 'COLLABORATIVE'}</span>
           </div>
 
           {room.queueItems.length === 0 ? (
-            <p className="text-xs text-slate-400">Queue is empty. Pick a CC release below to queue it up.</p>
+            <p className="text-xs text-[var(--color-muted)]">Queue is empty. Pick a CC release below to queue it up.</p>
           ) : (
             <div className="space-y-2">
               {room.queueItems.map((q) => (
-                <div key={q.id} className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950/70 px-3.5 py-2.5 text-xs">
+                <div key={q.id} className="ss-subcard flex items-center justify-between gap-2 px-3.5 py-2.5 text-xs">
                   <div className="min-w-0">
-                    <p className="truncate font-semibold text-white">
-                      {q.status === 'PLAYING' && <span className="mr-1.5 text-emerald-400">[NOW]</span>}
+                    <p className="truncate font-semibold">
+                      {q.status === 'PLAYING' && <span className="mr-1.5 text-[var(--color-success)]">[NOW]</span>}
                       {q.mediaRef.title}
                     </p>
-                    <p className="truncate text-slate-400">
+                    <p className="truncate text-[var(--color-muted)]">
                       {q.mediaRef.artistName} • queued by @{q.addedBy?.username ?? 'member'}
                     </p>
                   </div>
@@ -1185,8 +1348,8 @@ export function ListeningRoomPage() {
                     {isHostOrCohost && q.status !== 'PLAYING' && (
                       <button
                         type="button"
-                        onClick={() => sendSyncCommand('LOAD_ITEM', { mediaRefId: q.mediaRef.id })}
-                        className="rounded-lg bg-indigo-500/20 px-2.5 py-1 font-semibold text-indigo-300 hover:bg-indigo-500/30"
+                        onClick={() => sendSyncCommand('LOAD_ITEM', { mediaRefId: q.mediaRef.id, queueItemId: q.id })}
+                        className="ss-btn ss-btn-secondary min-h-7 px-2.5 py-1 text-xs"
                       >
                         Play Now
                       </button>
@@ -1196,7 +1359,7 @@ export function ListeningRoomPage() {
                         type="button"
                         aria-label="Remove queued item"
                         onClick={() => removeQueueTrack(q.id)}
-                        className="rounded-lg p-1 text-slate-400 hover:text-rose-400"
+                        className="ss-btn ss-btn-ghost min-h-7 p-1 text-[var(--color-muted)] hover:text-[var(--color-danger)]"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
@@ -1208,13 +1371,13 @@ export function ListeningRoomPage() {
           )}
 
           {/* YouTube Music Search & Room Queue Picker */}
-          <div className="border-t border-slate-800 pt-4 space-y-3">
+          <div className="space-y-3 border-t border-[var(--color-border)] pt-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-rose-300">
+              <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[var(--color-highlight)]">
                 <Video className="h-3.5 w-3.5" /> Search YouTube Music for Room
               </h3>
               {ytMode && (
-                <span className="text-[10px] font-semibold uppercase text-slate-400">
+                <span className="ss-badge text-[10px] uppercase">
                   {ytMode === 'live' ? 'Live YouTube API' : 'Mock Mode'}
                 </span>
               )}
@@ -1225,7 +1388,7 @@ export function ListeningRoomPage() {
               value={ytSearchQuery}
               onChange={(e) => setYtSearchQuery(e.target.value)}
               placeholder="Search YouTube song or artist to queue..."
-              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-rose-500 focus:outline-none"
+              className="ss-input text-xs"
             />
             {ytSearchError && <ErrorBanner message={ytSearchError} />}
             {ytSearchLoading ? (
@@ -1235,7 +1398,7 @@ export function ListeningRoomPage() {
                 {ytSearchResults.map((track) => (
                   <div
                     key={track.id}
-                    className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/60 p-2 text-xs"
+                    className="ss-subcard flex items-center justify-between gap-2 p-2 text-xs"
                   >
                     <div className="flex min-w-0 items-center gap-2">
                       {track.artworkUrl && (
@@ -1246,8 +1409,8 @@ export function ListeningRoomPage() {
                         />
                       )}
                       <div className="min-w-0">
-                        <p className="truncate font-medium text-white">{track.title}</p>
-                        <p className="truncate text-[11px] text-slate-400">
+                        <p className="truncate font-medium">{track.title}</p>
+                        <p className="truncate text-[11px] text-[var(--color-muted)]">
                           {track.artistName} • {formatMs(track.durationMs)} • {track.externalId}
                         </p>
                       </div>
@@ -1256,7 +1419,7 @@ export function ListeningRoomPage() {
                       <button
                         type="button"
                         onClick={() => addQueueTrack(track.id)}
-                        className="inline-flex items-center gap-1 rounded-lg bg-indigo-500 px-2 py-1 font-semibold text-white hover:bg-indigo-400"
+                        className="ss-btn ss-btn-primary min-h-7 px-2 py-1 text-[11px]"
                       >
                         <ListPlus className="h-3 w-3" /> Queue
                       </button>
@@ -1264,7 +1427,7 @@ export function ListeningRoomPage() {
                         <button
                           type="button"
                           onClick={() => sendSyncCommand('LOAD_ITEM', { mediaRefId: track.id })}
-                          className="rounded-lg bg-rose-600 px-2 py-1 font-semibold text-white hover:bg-rose-500"
+                          className="ss-btn ss-btn-highlight min-h-7 px-2 py-1 text-[11px]"
                         >
                           Play
                         </button>
@@ -1277,24 +1440,24 @@ export function ListeningRoomPage() {
           </div>
 
           {/* Quick Catalog Picker */}
-          <div className="border-t border-slate-800 pt-4">
-            <h3 className="mb-2.5 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-indigo-300">
+          <div className="border-t border-[var(--color-border)] pt-4">
+            <h3 className="mb-2.5 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[var(--color-secondary)]">
               <Sparkles className="h-3.5 w-3.5" /> Add Synchronized CC / Jamendo Media
             </h3>
             <div className="grid gap-2 sm:grid-cols-2">
               {catalogTracks.slice(0, 6).map((track) => (
                 <div
                   key={track.id}
-                  className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2 text-xs"
+                  className="ss-subcard flex items-center justify-between gap-2 px-3 py-2 text-xs"
                 >
                   <div className="min-w-0">
-                    <p className="truncate font-medium text-white">{track.title}</p>
-                    <p className="truncate text-slate-400">{track.artistName}</p>
+                    <p className="truncate font-medium">{track.title}</p>
+                    <p className="truncate text-[var(--color-muted)]">{track.artistName}</p>
                   </div>
                   <button
                     type="button"
                     onClick={() => addQueueTrack(track.id)}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-indigo-500 px-2.5 py-1 font-semibold text-white hover:bg-indigo-400"
+                    className="ss-btn ss-btn-primary min-h-7 shrink-0 px-2.5 py-1 text-[11px]"
                   >
                     <ListPlus className="h-3.5 w-3.5" /> Queue
                   </button>
@@ -1305,15 +1468,15 @@ export function ListeningRoomPage() {
 
           {/* Quick Playlist Queue into Room (FR-PLST-008) */}
           {userPlaylists.length > 0 && (
-            <div className="border-t border-slate-800 pt-4">
-              <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-300">
+            <div className="border-t border-[var(--color-border)] pt-4">
+              <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-[var(--color-muted)]">
                 Queue One of Your Playlists
               </h3>
               <div className="flex gap-2">
                 <select
                   value={selectedPlaylistId}
                   onChange={(e) => setSelectedPlaylistId(e.target.value)}
-                  className="min-w-0 flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+                  className="ss-select min-w-0 flex-1 text-xs"
                 >
                   {userPlaylists.map((pl) => (
                     <option key={pl.id} value={pl.id}>
@@ -1332,7 +1495,7 @@ export function ListeningRoomPage() {
                       .then((res) => pushToast('success', `Queued ${res.addedCount} track(s) (${res.skippedCount} skipped)`))
                       .catch((err) => pushToast('error', err instanceof ApiError ? err.message : 'Could not queue playlist'));
                   }}
-                  className="shrink-0 rounded-xl bg-indigo-500 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-400"
+                  className="ss-btn ss-btn-primary shrink-0 text-xs"
                 >
                   Push Playlist
                 </button>
@@ -1341,8 +1504,8 @@ export function ListeningRoomPage() {
           )}
 
           {/* Policy-Safe External Link Validator */}
-          <div className="border-t border-slate-800 pt-4">
-            <h3 className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-300">
+          <div className="border-t border-[var(--color-border)] pt-4">
+            <h3 className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[var(--color-muted)]">
               <Link2 className="h-3.5 w-3.5" /> Share External Watch/Audio Reference Link
             </h3>
             <form onSubmit={handleValidateExternalUrl} className="flex gap-2">
@@ -1351,14 +1514,14 @@ export function ListeningRoomPage() {
                 value={externalUrlInput}
                 onChange={(e) => setExternalUrlInput(e.target.value)}
                 placeholder="https://www.youtube.com/watch?v=... or https://vimeo.com/..."
-                className="min-w-0 flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+                className="ss-input min-w-0 flex-1 text-xs"
               />
-              <button type="submit" className="rounded-xl border border-slate-700 px-3.5 py-2 text-xs font-semibold hover:bg-slate-800">
+              <button type="submit" className="ss-btn ss-btn-secondary shrink-0 text-xs">
                 Validate
               </button>
             </form>
             {validatedExternal && (
-              <div className="mt-3 space-y-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
+              <div className="ss-subcard mt-3 space-y-2 border-[rgba(245,158,11,0.35)] bg-[rgba(245,158,11,0.08)] p-3 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span>
                     <strong>{validatedExternal.provider}:</strong> {validatedExternal.licenseInfo ?? 'Official embed player'}
@@ -1368,7 +1531,7 @@ export function ListeningRoomPage() {
                       <button
                         type="button"
                         onClick={() => addQueueTrack(validatedExternal.id)}
-                        className="rounded-lg bg-indigo-500 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-indigo-400"
+                        className="ss-btn ss-btn-primary min-h-7 px-2.5 py-1 text-[11px]"
                       >
                         Add to Room Queue
                       </button>
@@ -1378,7 +1541,7 @@ export function ListeningRoomPage() {
                         href={validatedExternal.externalUrl}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-1 font-semibold underline"
+                        className="inline-flex items-center gap-1 font-semibold text-[var(--color-secondary)] underline"
                       >
                         Open Source <ExternalLink className="h-3 w-3" />
                       </a>
@@ -1401,17 +1564,17 @@ export function ListeningRoomPage() {
           </div>
 
           {room.playedHistory && room.playedHistory.length > 0 && (
-            <div className="border-t border-slate-800 pt-4">
-              <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-400">
+            <div className="border-t border-[var(--color-border)] pt-4">
+              <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-[var(--color-muted)]">
                 Recently Played in Room ({room.playedHistory.length})
               </h3>
-              <div className="space-y-1.5 text-xs text-slate-300">
+              <div className="space-y-1.5 text-xs">
                 {room.playedHistory.slice(0, 5).map((entry) => (
-                  <div key={entry.id} className="flex items-center justify-between rounded-lg bg-slate-950/50 px-3 py-1.5">
+                  <div key={entry.id} className="ss-subcard flex items-center justify-between px-3 py-1.5">
                     <span className="truncate">
-                      {entry.mediaRef.title} — <span className="text-slate-400">{entry.mediaRef.artistName}</span>
+                      {entry.mediaRef.title} — <span className="text-[var(--color-muted)]">{entry.mediaRef.artistName}</span>
                     </span>
-                    <span className="shrink-0 text-[11px] text-slate-500">{entry.mediaRef.provider}</span>
+                    <span className="shrink-0 text-[11px] text-[var(--color-muted)]">{entry.mediaRef.provider}</span>
                   </div>
                 ))}
               </div>
@@ -1421,10 +1584,10 @@ export function ListeningRoomPage() {
       </div>
 
       {/* Right Column: Live Chat & Reactions */}
-      <aside className="flex h-[680px] flex-col rounded-3xl border border-slate-800 bg-slate-900/70 lg:col-span-4">
-        <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3.5">
+      <aside className="ss-chat-panel flex h-[440px] flex-col sm:h-[560px] lg:col-span-4 lg:h-[680px]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--color-border)] px-4 py-3.5">
           <h2 className="flex items-center gap-2 text-sm font-bold">
-            <MessageSquare className="h-4 w-4 text-indigo-400" /> Live Room Chat
+            <MessageSquare className="h-4 w-4 text-[var(--color-secondary)]" /> Live Room Chat
           </h2>
           <div className="flex gap-1">
             {['🔥', '🎵', '👏', '💜'].map((emoji) => (
@@ -1433,7 +1596,7 @@ export function ListeningRoomPage() {
                 type="button"
                 aria-label={`React ${emoji}`}
                 onClick={() => socketManager.getSocket()?.emit('chat:react', { roomId, emoji })}
-                className="rounded-lg bg-slate-800/80 px-2 py-1 text-xs hover:bg-slate-700"
+                className="rounded-lg bg-[var(--color-card)] px-2 py-1 text-xs transition hover:bg-[var(--color-card-hover)]"
               >
                 {emoji}
               </button>
@@ -1441,32 +1604,28 @@ export function ListeningRoomPage() {
           </div>
         </div>
 
-        <div className="flex-1 space-y-2.5 overflow-y-auto p-4 text-xs">
+        <div className="flex-1 space-y-2.5 overflow-y-auto p-3.5 text-xs sm:p-4">
           {chatMessages.map((msg) => (
             <div
               key={msg.id}
-              className={`rounded-xl px-3 py-2 ${
-                msg.messageType === 'SYSTEM'
-                  ? 'bg-slate-950/40 text-center italic text-slate-400'
-                  : 'border border-slate-800/80 bg-slate-950/70'
-              }`}
+              className={msg.messageType === 'SYSTEM' ? 'ss-chat-system' : 'ss-chat-bubble'}
             >
               {msg.messageType === 'TEXT' ? (
                 <>
                   {msg.replyTo && (
-                    <p className="mb-1 border-l-2 border-indigo-500 pl-2 text-[11px] text-slate-400">
+                    <p className="mb-1 border-l-2 border-[var(--color-primary)] pl-2 text-[11px] text-[var(--color-muted)]">
                       Replying to @{msg.replyTo.sender?.username ?? 'user'}: {msg.replyTo.content}
                     </p>
                   )}
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-indigo-300">
+                    <span className="font-semibold text-[var(--color-secondary)]">
                       {msg.sender?.profile?.displayName ?? msg.sender?.username ?? 'User'}
                     </span>
                     <div className="flex items-center gap-1">
                       <button
                         type="button"
                         onClick={() => setReplyTo(msg)}
-                        className="text-[10px] text-slate-500 hover:text-slate-200"
+                        className="text-[10px] text-[var(--color-muted)] hover:text-[var(--color-text)]"
                       >
                         Reply
                       </button>
@@ -1475,7 +1634,7 @@ export function ListeningRoomPage() {
                           type="button"
                           aria-label="Delete message"
                           onClick={() => socketManager.getSocket()?.emit('chat:delete', { roomId, messageId: msg.id })}
-                          className="text-slate-500 hover:text-rose-400"
+                          className="text-[var(--color-muted)] hover:text-[var(--color-danger)]"
                         >
                           <Trash2 className="h-3 w-3" />
                         </button>
@@ -1496,14 +1655,14 @@ export function ListeningRoomPage() {
                               .then(() => pushToast('success', 'Message reported'))
                               .catch((err) => pushToast('error', err instanceof ApiError ? err.message : 'Report failed'))
                           }
-                          className="text-slate-500 hover:text-amber-400"
+                          className="text-[var(--color-muted)] hover:text-[var(--color-warning)]"
                         >
                           <Flag className="h-3 w-3" />
                         </button>
                       )}
                     </div>
                   </div>
-                  <p className="mt-1 break-words text-slate-100">{msg.content}</p>
+                  <p className="mt-1 break-words text-[var(--color-text)]">{msg.content}</p>
                 </>
               ) : (
                 <span>{msg.content}</span>
@@ -1512,12 +1671,12 @@ export function ListeningRoomPage() {
           ))}
         </div>
 
-        <div className="border-t border-slate-800 p-3">
+        <div className="border-t border-[var(--color-border)] p-3">
           {typingUsers.length > 0 && (
-            <p className="mb-1.5 text-[11px] text-slate-400">{typingUsers.join(', ')} typing...</p>
+            <p className="mb-1.5 text-[11px] text-[var(--color-muted)]">{typingUsers.join(', ')} typing...</p>
           )}
           {replyTo && (
-            <div className="mb-2 flex items-center justify-between rounded-lg bg-indigo-500/15 px-2.5 py-1 text-[11px] text-indigo-200">
+            <div className="mb-2 flex items-center justify-between rounded-lg bg-[rgba(139,92,246,0.14)] px-2.5 py-1 text-[11px] text-[var(--color-text)]">
               <span className="truncate">Replying to @{replyTo.sender?.username}</span>
               <button type="button" onClick={() => setReplyTo(null)}>
                 <X className="h-3.5 w-3.5" />
@@ -1534,12 +1693,12 @@ export function ListeningRoomPage() {
                 socketManager.getSocket()?.emit('chat:typing', { roomId, isTyping: e.target.value.length > 0 });
               }}
               placeholder="Say something to the room..."
-              className="min-w-0 flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-indigo-500 focus:outline-none"
+              className="ss-input min-w-0 flex-1 py-2 text-xs"
             />
             <button
               type="submit"
               aria-label="Send message"
-              className="rounded-xl bg-indigo-500 px-3 py-2 text-white hover:bg-indigo-400"
+              className="ss-btn ss-btn-primary min-h-8 px-3 py-2"
             >
               <Send className="h-4 w-4" />
             </button>
@@ -1638,7 +1797,7 @@ export function RoomParticipantsPage() {
     <div className="mx-auto max-w-4xl space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <Link to={`/rooms/${roomId}`} className="text-xs font-medium text-indigo-400 hover:underline">
+          <Link to={`/rooms/${roomId}`} className="text-xs font-semibold text-[var(--color-secondary)] hover:underline">
             ← Back to Live Stage ({room.title})
           </Link>
           <h1 className="mt-1 text-2xl font-bold">Participants &amp; Invitations</h1>
@@ -1647,7 +1806,7 @@ export function RoomParticipantsPage() {
           <button
             type="button"
             onClick={rotateInvite}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 px-3.5 py-2 text-xs font-semibold hover:bg-slate-800"
+            className="ss-btn ss-btn-secondary text-xs"
           >
             <RefreshCw className="h-3.5 w-3.5" /> Rotate Invite Code ({room.inviteCode})
           </button>
@@ -1655,11 +1814,11 @@ export function RoomParticipantsPage() {
       </div>
 
       {isHostOrCohost && pending.length > 0 && (
-        <section className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4">
-          <h2 className="mb-3 text-sm font-bold text-amber-200">Knock Approval Queue ({pending.length})</h2>
+        <section className="ss-surface border-[rgba(245,158,11,0.35)] bg-[rgba(245,158,11,0.08)] p-4">
+          <h2 className="mb-3 text-sm font-bold text-[var(--color-warning)]">Knock Approval Queue ({pending.length})</h2>
           <div className="space-y-2">
             {pending.map((p) => (
-              <div key={p.id} className="flex items-center justify-between rounded-xl bg-slate-950/70 px-3.5 py-2 text-sm">
+              <div key={p.id} className="ss-subcard flex items-center justify-between gap-2 px-3.5 py-2 text-sm">
                 <span>
                   {p.account.profile?.displayName ?? p.account.username} (@{p.account.username})
                 </span>
@@ -1667,14 +1826,14 @@ export function RoomParticipantsPage() {
                   <button
                     type="button"
                     onClick={() => knockDecision(p.accountId, true)}
-                    className="inline-flex items-center gap-1 rounded-lg bg-emerald-500 px-3 py-1 text-xs font-semibold text-slate-950"
+                    className="ss-btn ss-badge-success min-h-7 px-3 py-1 text-xs font-semibold"
                   >
                     <Check className="h-3.5 w-3.5" /> Admit
                   </button>
                   <button
                     type="button"
                     onClick={() => knockDecision(p.accountId, false)}
-                    className="inline-flex items-center gap-1 rounded-lg bg-rose-500/20 px-3 py-1 text-xs font-semibold text-rose-300"
+                    className="ss-btn ss-btn-danger min-h-7 px-3 py-1 text-xs"
                   >
                     <X className="h-3.5 w-3.5" /> Deny
                   </button>
@@ -1685,20 +1844,20 @@ export function RoomParticipantsPage() {
         </section>
       )}
 
-      <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
+      <section className="ss-surface p-5">
         <h2 className="mb-3 text-base font-bold">Active Listeners ({active.length})</h2>
         <div className="space-y-2">
           {active.map((p) => (
-            <div key={p.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-950/60 px-4 py-3 text-sm">
+            <div key={p.id} className="ss-subcard flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
               <div>
-                <Link to={`/profile/${p.account.username}`} className="font-semibold hover:text-indigo-300">
+                <Link to={`/profile/${p.account.username}`} className="font-semibold hover:text-[var(--color-secondary)]">
                   {p.account.profile?.displayName ?? p.account.username}
                 </Link>
-                <span className="ml-2 rounded-full bg-indigo-500/15 px-2 py-0.5 text-[11px] font-semibold text-indigo-300">
+                <span className="ss-badge ml-2 text-[11px]">
                   {p.roomRole}
                 </span>
                 {p.isMutedInChat && (
-                  <span className="ml-2 rounded-full bg-rose-500/15 px-2 py-0.5 text-[11px] text-rose-300">Muted</span>
+                  <span className="ss-badge ss-badge-danger ml-2 text-[11px]">Muted</span>
                 )}
               </div>
 
@@ -1715,14 +1874,14 @@ export function RoomParticipantsPage() {
                             p.roomRole === 'CO_HOST' ? 'Demoted Co-Host' : 'Promoted to Co-Host',
                           )
                         }
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2.5 py-1 hover:bg-slate-800"
+                        className="ss-btn ss-btn-secondary min-h-7 px-2.5 py-1 text-xs"
                       >
                         <Shield className="h-3.5 w-3.5" /> {p.roomRole === 'CO_HOST' ? 'Remove Co-Host' : 'Make Co-Host'}
                       </button>
                       <button
                         type="button"
                         onClick={() => moderateUser('/transfer-host', { userId: p.accountId }, 'Transferred room host')}
-                        className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 px-2.5 py-1 text-amber-300 hover:bg-amber-500/15"
+                        className="ss-btn ss-badge-warning min-h-7 px-2.5 py-1 text-xs font-semibold"
                       >
                         <Crown className="h-3.5 w-3.5" /> Transfer Host
                       </button>
@@ -1737,21 +1896,21 @@ export function RoomParticipantsPage() {
                             .getSocket()
                             ?.emit('chat:mute', { roomId, targetUserId: p.accountId, mute: !p.isMutedInChat }, () => void load())
                         }
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2.5 py-1 hover:bg-slate-800"
+                        className="ss-btn ss-btn-secondary min-h-7 px-2.5 py-1 text-xs"
                       >
                         <VolumeX className="h-3.5 w-3.5" /> {p.isMutedInChat ? 'Unmute' : 'Mute Chat'}
                       </button>
                       <button
                         type="button"
                         onClick={() => moderateUser('/kick', { userId: p.accountId }, 'Participant kicked')}
-                        className="rounded-lg border border-slate-700 px-2.5 py-1 text-amber-300 hover:bg-slate-800"
+                        className="ss-btn ss-badge-warning min-h-7 px-2.5 py-1 text-xs font-semibold"
                       >
                         Kick
                       </button>
                       <button
                         type="button"
                         onClick={() => moderateUser('/ban', { userId: p.accountId }, 'Participant banned')}
-                        className="inline-flex items-center gap-1 rounded-lg bg-rose-500/20 px-2.5 py-1 text-rose-300 hover:bg-rose-500/30"
+                        className="ss-btn ss-btn-danger min-h-7 px-2.5 py-1 text-xs"
                       >
                         <Ban className="h-3.5 w-3.5" /> Ban
                       </button>
@@ -1765,7 +1924,7 @@ export function RoomParticipantsPage() {
                         body: JSON.stringify({ targetType: 'USER', targetId: p.accountId, reason: 'Room conduct report' }),
                       }).then(() => pushToast('success', 'Report submitted'))
                     }
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2.5 py-1 text-slate-400 hover:text-rose-300"
+                    className="ss-btn ss-btn-secondary min-h-7 px-2.5 py-1 text-xs text-[var(--color-muted)] hover:text-[var(--color-danger)]"
                   >
                     <Flag className="h-3.5 w-3.5" />
                   </button>
@@ -1776,23 +1935,23 @@ export function RoomParticipantsPage() {
         </div>
       </section>
 
-      <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
+      <section className="ss-surface p-5">
         <h2 className="mb-3 flex items-center gap-2 text-base font-bold">
-          <Plus className="h-4 w-4 text-indigo-400" /> Invite Friends
+          <Plus className="h-4 w-4 text-[var(--color-primary)]" /> Invite Friends
         </h2>
         {friends.length === 0 ? (
-          <p className="text-xs text-slate-400">Connect with friends to send one-click room invitations.</p>
+          <p className="text-xs text-[var(--color-muted)]">Connect with friends to send one-click room invitations.</p>
         ) : (
           <div className="grid gap-2 sm:grid-cols-2">
             {friends.map((f) => (
-              <div key={f.id} className="flex items-center justify-between rounded-xl bg-slate-950/60 px-3.5 py-2.5 text-sm">
-                <span>
-                  {f.displayName} <span className="text-xs text-slate-500">@{f.username}</span>
+              <div key={f.id} className="ss-subcard flex items-center justify-between gap-2 px-3.5 py-2.5 text-sm">
+                <span className="min-w-0 truncate">
+                  {f.displayName} <span className="text-xs text-[var(--color-muted)]">@{f.username}</span>
                 </span>
                 <button
                   type="button"
                   onClick={() => inviteFriend(f.id)}
-                  className="inline-flex items-center gap-1 rounded-lg bg-indigo-500 px-3 py-1 text-xs font-semibold text-white hover:bg-indigo-400"
+                  className="ss-btn ss-btn-primary min-h-7 shrink-0 px-3 py-1 text-xs"
                 >
                   <UserPlus className="h-3.5 w-3.5" /> Invite
                 </button>

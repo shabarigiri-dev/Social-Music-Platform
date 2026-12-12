@@ -26,7 +26,7 @@ import {
 import { ApiError, apiRequest } from '../../core/api/client';
 import { type MediaTrack, usePlayerStore } from '../../core/store/usePlayerStore';
 import { useAuthStore } from '../../core/store/useAuthStore';
-import { EmptyState, ErrorBanner, LoadingSkeleton } from '../../shared/components/UIPrimitives';
+import { EmptyState, ErrorBanner, InlineProgress, LoadingSkeleton } from '../../shared/components/UIPrimitives';
 
 interface PublicPlaylistSummary {
   id: string;
@@ -103,20 +103,20 @@ function useSaveToPlaylist() {
 
   const modal = modalTrack ? (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+      className="ss-modal-backdrop"
       role="dialog"
       aria-modal="true"
     >
-      <div className="w-full max-w-md rounded-2xl border border-slate-700 bg-slate-900 p-5 text-slate-100 shadow-2xl">
+      <div className="ss-modal-card">
         <h3 className="text-base font-bold">Add to Playlist</h3>
-        <p className="mt-1 truncate text-xs text-slate-400">
+        <p className="mt-1 truncate text-xs text-[var(--color-muted)]">
           {modalTrack.title} — {modalTrack.artistName}
         </p>
         <div className="mt-4 max-h-64 space-y-2 overflow-y-auto">
           {playlists.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-slate-700 p-4 text-center text-xs text-slate-400">
+            <div className="rounded-xl border border-dashed border-[var(--color-border-strong)] p-4 text-center text-xs text-[var(--color-muted)]">
               You have no playlists yet.{' '}
-              <Link to="/playlists" className="text-indigo-400 underline" onClick={() => setModalTrack(null)}>
+              <Link to="/playlists" className="text-[var(--color-secondary)] underline" onClick={() => setModalTrack(null)}>
                 Create one first
               </Link>
               .
@@ -128,10 +128,10 @@ function useSaveToPlaylist() {
                 type="button"
                 disabled={savingId === p.id}
                 onClick={() => addToPlaylist(p.id)}
-                className="flex w-full items-center justify-between rounded-xl border border-slate-800 bg-slate-950/70 px-3.5 py-2.5 text-left text-sm transition hover:border-indigo-500/50 hover:bg-slate-800"
+                className="ss-card-interactive flex w-full items-center justify-between px-3.5 py-2.5 text-left text-sm"
               >
                 <span className="truncate font-medium">{p.title}</span>
-                <span className="text-xs text-slate-400">{savingId === p.id ? 'Adding...' : `${p._count?.items ?? 0} tracks`}</span>
+                <span className="text-xs text-[var(--color-muted)]">{savingId === p.id ? 'Adding...' : `${p._count?.items ?? 0} tracks`}</span>
               </button>
             ))
           )}
@@ -140,7 +140,7 @@ function useSaveToPlaylist() {
           <button
             type="button"
             onClick={() => setModalTrack(null)}
-            className="rounded-xl border border-slate-700 px-4 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-800"
+            className="ss-btn ss-btn-secondary min-h-8 px-4 py-1.5 text-xs"
           >
             Close
           </button>
@@ -164,50 +164,50 @@ function TrackCard({
   onSavePlaylist: (t: MediaTrack) => void;
 }) {
   return (
-    <div className="group flex flex-col justify-between rounded-2xl border border-slate-800 bg-slate-900/60 p-4 transition hover:border-indigo-500/40 hover:bg-slate-900">
+    <div className="ss-card-interactive group flex flex-col justify-between p-4">
       <div>
-        <div className="relative mb-3 flex aspect-video items-center justify-center overflow-hidden rounded-xl bg-slate-950">
+        <div className="ss-artwork-frame mb-3 flex aspect-video items-center justify-center">
           {track.artworkUrl ? (
-            <img src={track.artworkUrl} alt={track.title} className="h-full w-full object-cover" />
+            <img src={track.artworkUrl} alt={track.title} className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]" />
           ) : (
-            <Disc3 className="h-10 w-10 text-indigo-400/70" />
+            <Disc3 className="h-10 w-10 text-[var(--color-primary)] opacity-75" />
           )}
           <button
             type="button"
             onClick={() => onPlay(track)}
             aria-label={`Play ${track.title}`}
-            className="absolute bottom-2 right-2 flex h-10 w-10 items-center justify-center rounded-full bg-indigo-500 text-white shadow-lg transition hover:scale-105 hover:bg-indigo-400"
+            className="ss-play-fab absolute bottom-2 right-2 h-10 w-10"
           >
             <Play className="ml-0.5 h-4 w-4" />
           </button>
-          <span className="absolute left-2 top-2 rounded-md bg-slate-950/80 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-indigo-300">
+          <span className="ss-badge ss-badge-live absolute left-2 top-2 bg-[rgba(8,11,24,0.82)] backdrop-blur-xs">
             {track.provider}
           </span>
         </div>
 
-        <Link to={`/tracks/${track.id}`} className="block truncate text-sm font-semibold text-white hover:text-indigo-300">
+        <Link to={`/tracks/${track.id}`} className="block truncate text-sm font-semibold hover:text-[var(--color-secondary)]">
           {track.title}
         </Link>
         <Link
           to={`/artists/${encodeURIComponent(track.artistExternalId || track.artistName)}`}
-          className="mt-0.5 block truncate text-xs text-slate-400 hover:text-slate-200"
+          className="mt-0.5 block truncate text-xs text-[var(--color-muted)] hover:text-[var(--color-text)]"
         >
           {track.artistName}
         </Link>
       </div>
 
-      <div className="mt-3 flex items-center justify-between border-t border-slate-800/80 pt-2.5 text-xs text-slate-400">
-        <span className="truncate">
+      <div className="mt-3 flex items-center justify-between border-t border-[var(--color-border)] pt-2.5 text-xs text-[var(--color-muted)]">
+        <span className="truncate font-mono">
           {track.provider === 'YOUTUBE'
             ? `ID: ${track.externalId} • ${formatMs(track.durationMs)}`
             : `${track.category ?? track.mediaType} • ${formatMs(track.durationMs)}`}
         </span>
-        <div className="flex items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1">
           <button
             type="button"
             title="Add to queue"
             onClick={() => onAddQueue(track)}
-            className="rounded-lg p-1.5 hover:bg-slate-800 hover:text-white"
+            className="rounded-lg p-1.5 hover:bg-[rgba(139,92,246,0.16)] hover:text-[var(--color-text)]"
           >
             <ListPlus className="h-4 w-4" />
           </button>
@@ -215,7 +215,7 @@ function TrackCard({
             type="button"
             title="Save to playlist"
             onClick={() => onSavePlaylist(track)}
-            className="rounded-lg p-1.5 hover:bg-slate-800 hover:text-white"
+            className="rounded-lg p-1.5 hover:bg-[rgba(6,182,212,0.16)] hover:text-[var(--color-text)]"
           >
             <Plus className="h-4 w-4" />
           </button>
@@ -245,6 +245,26 @@ export function DashboardPage() {
     setLoading(true);
     setError(null);
     try {
+      const home = await apiRequest<{
+        homeBundle?: boolean;
+        tracks?: MediaTrack[];
+        seededFromGenres?: string[];
+        trendingTracks?: MediaTrack[];
+        publicRooms?: RoomSummary[];
+        friendRooms?: RoomSummary[];
+        providers?: ProviderStatus[];
+      }>('/discover/home').catch(() => null);
+
+      if (home?.homeBundle) {
+        setRecommendations(home.tracks ?? []);
+        setSeededGenres(home.seededFromGenres ?? []);
+        setTrending((home.trendingTracks ?? []).slice(0, 6));
+        setPublicRooms(home.publicRooms ?? []);
+        setFriendRooms(home.friendRooms ?? []);
+        setProviders(home.providers ?? []);
+        return;
+      }
+
       const [recRes, trendRes, pubRoomsRes, frRoomsRes, intRes] = await Promise.all([
         apiRequest<{ tracks: MediaTrack[]; seededFromGenres: string[] }>('/discover/recommendations'),
         apiRequest<{ trendingTracks: MediaTrack[] }>('/discover/trending'),
@@ -282,34 +302,28 @@ export function DashboardPage() {
     pushToast('info', `Queued "${track.title}"`);
   };
 
-  if (loading) return <LoadingSkeleton rows={5} />;
+  if (loading) return <LoadingSkeleton rows={3} label="Loading personalized studio..." />;
   if (error) return <ErrorBanner message={error} onRetry={loadDashboard} />;
 
   return (
     <div className="space-y-8">
-      <section className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-indigo-500/25 bg-gradient-to-br from-indigo-950/60 via-slate-900 to-slate-900 p-6">
-        <div>
-          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-indigo-300">
+      <section className="ss-hero-panel flex flex-wrap items-center justify-between gap-4 p-5 sm:p-6">
+        <div className="min-w-0">
+          <span className="ss-badge ss-badge-accent">
             <Sparkles className="h-3.5 w-3.5" /> Personalized Studio
           </span>
-          <h1 className="mt-1 text-2xl font-bold text-white">Welcome back, {user?.displayName ?? user?.username}</h1>
-          <p className="mt-1 text-sm text-slate-300">
+          <h1 className="mt-2 text-2xl font-bold">Welcome back, {user?.displayName ?? user?.username}</h1>
+          <p className="mt-1 text-sm text-[var(--color-muted)]">
             {seededGenres.length > 0
               ? `Tuned to your favorite genres: ${seededGenres.join(', ')}`
-              : 'Explore cleared Creative Commons music and host synchronized listening rooms.'}
+              : 'Explore cleared Creative Commons & YouTube music and host synchronized listening rooms.'}
           </p>
         </div>
         <div className="flex flex-wrap gap-2.5">
-          <Link
-            to="/rooms/new"
-            className="inline-flex items-center gap-2 rounded-xl bg-indigo-500 px-4 py-2.5 text-xs font-semibold text-white hover:bg-indigo-400"
-          >
+          <Link to="/rooms/new" className="ss-btn ss-btn-primary">
             <Radio className="h-4 w-4" /> Host a Room
           </Link>
-          <Link
-            to="/rooms/join"
-            className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-4 py-2.5 text-xs font-semibold text-slate-200 hover:bg-slate-800"
-          >
+          <Link to="/rooms/join" className="ss-btn ss-btn-secondary">
             Join by Code
           </Link>
         </div>
@@ -318,7 +332,7 @@ export function DashboardPage() {
       <section>
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-lg font-bold">Live Listening &amp; Watch Rooms</h2>
-          <Link to="/rooms/join" className="text-xs font-medium text-indigo-400 hover:text-indigo-300">
+          <Link to="/rooms/join" className="text-xs font-semibold text-[var(--color-secondary)] hover:underline">
             Join with invite code →
           </Link>
         </div>
@@ -327,7 +341,7 @@ export function DashboardPage() {
             title="No active rooms right now"
             description="Launch a synchronized audio or video room and share the invite link with friends."
             action={
-              <Link to="/rooms/new" className="rounded-xl bg-indigo-500 px-4 py-2 text-xs font-semibold text-white">
+              <Link to="/rooms/new" className="ss-btn ss-btn-primary text-xs">
                 Create Room
               </Link>
             }
@@ -338,23 +352,23 @@ export function DashboardPage() {
               <Link
                 key={room.id}
                 to={`/rooms/${room.id}`}
-                className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-slate-900/60 p-4 transition hover:border-indigo-500/50"
+                className="ss-card-interactive flex flex-col justify-between p-4"
               >
                 <div>
-                  <div className="flex items-center justify-between">
-                    <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="ss-badge ss-badge-sync">
                       {room.mode} • {room.visibility === 'FRIENDS_ONLY' ? 'Friends' : 'Public'}
                     </span>
-                    <span className="flex items-center gap-1 text-xs text-slate-400">
+                    <span className="flex items-center gap-1 text-xs text-[var(--color-muted)]">
                       <Users className="h-3.5 w-3.5" /> {room._count?.participants ?? 1}
                     </span>
                   </div>
-                  <h3 className="mt-2.5 truncate text-base font-semibold text-white">{room.title}</h3>
-                  <p className="mt-1 text-xs text-slate-400">
+                  <h3 className="mt-2.5 truncate text-base font-semibold">{room.title}</h3>
+                  <p className="mt-1 text-xs text-[var(--color-muted)]">
                     Hosted by {room.host?.profile?.displayName ?? room.host?.username ?? 'Host'}
                   </p>
                 </div>
-                <div className="mt-3 flex items-center justify-between text-xs text-indigo-300">
+                <div className="mt-3 flex items-center justify-between text-xs text-[var(--color-secondary)]">
                   <span className="font-mono">Code: {room.inviteCode}</span>
                   <span>Enter Room →</span>
                 </div>
@@ -367,7 +381,7 @@ export function DashboardPage() {
       <section>
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-lg font-bold">Recommended For You</h2>
-          <Link to="/discover" className="text-xs font-medium text-indigo-400 hover:text-indigo-300">
+          <Link to="/discover" className="text-xs font-semibold text-[var(--color-secondary)] hover:underline">
             Browse full catalog →
           </Link>
         </div>
@@ -391,27 +405,27 @@ export function DashboardPage() {
             {trending.map((t, idx) => (
               <div
                 key={t.id}
-                className="flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/50 px-4 py-3"
+                className="ss-subcard ss-subcard-hover flex items-center justify-between gap-3 px-4 py-3"
               >
                 <div className="flex min-w-0 items-center gap-3">
-                  <span className="w-5 text-center font-mono text-xs text-slate-500">{idx + 1}</span>
+                  <span className="w-5 text-center font-mono text-xs text-[var(--color-muted)]">{idx + 1}</span>
                   <button
                     type="button"
                     onClick={() => handlePlay(t, trending)}
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-indigo-500/20 text-indigo-300 hover:bg-indigo-500 hover:text-white"
+                    className="ss-play-fab flex h-8 w-8 shrink-0 items-center justify-center rounded-full"
                   >
                     <Play className="ml-0.5 h-3.5 w-3.5" />
                   </button>
                   <div className="min-w-0">
-                    <Link to={`/tracks/${t.id}`} className="block truncate text-sm font-medium hover:text-indigo-300">
+                    <Link to={`/tracks/${t.id}`} className="block truncate text-sm font-medium hover:text-[var(--color-secondary)]">
                       {t.title}
                     </Link>
-                    <span className="block truncate text-xs text-slate-400">
+                    <span className="block truncate text-xs text-[var(--color-muted)]">
                       {t.artistName} • {t.provider}
                     </span>
                   </div>
                 </div>
-                <span className="shrink-0 font-mono text-xs text-slate-400">{formatMs(t.durationMs)}</span>
+                <span className="shrink-0 font-mono text-xs text-[var(--color-muted)]">{formatMs(t.durationMs)}</span>
               </div>
             ))}
           </div>
@@ -419,20 +433,20 @@ export function DashboardPage() {
 
         <div>
           <h2 className="mb-4 text-lg font-bold">Provider Sync Policies</h2>
-          <div className="space-y-2.5 rounded-2xl border border-slate-800 bg-slate-900/50 p-4 text-xs">
+          <div className="ss-surface space-y-2.5 p-4 text-xs">
             {providers.map((p) => (
-              <div key={p.provider} className="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold text-white">{p.provider}</span>
+              <div key={p.provider} className="ss-subcard p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-[var(--color-text)]">{p.provider}</span>
                   <span
-                    className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                      p.syncPermitted ? 'bg-emerald-500/15 text-emerald-300' : 'bg-amber-500/15 text-amber-300'
+                    className={`ss-badge ${
+                      p.syncPermitted ? 'ss-badge-success' : 'ss-badge-warning'
                     }`}
                   >
                     {p.syncPermitted ? 'Sync Allowed' : 'Policy Restricted'}
                   </span>
                 </div>
-                <p className="mt-1 text-slate-400">{p.notice}</p>
+                <p className="mt-1.5 text-[var(--color-muted)]">{p.notice}</p>
               </div>
             ))}
           </div>
@@ -545,34 +559,30 @@ export function DiscoverPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="flex items-center gap-2 text-2xl font-bold">
-            <Compass className="h-6 w-6 text-indigo-400" /> Discover Music &amp; Curated Picks
+            <Compass className="h-6 w-6 text-[var(--color-primary)]" /> Discover Music &amp; Curated Picks
           </h1>
-          <p className="mt-1 text-sm text-slate-400">
+          <p className="mt-1 text-sm text-[var(--color-muted)]">
             Browse Creative Commons releases, community playlists, and Jamendo-compatible tracks.
           </p>
         </div>
-        <Link to="/search" className="rounded-xl border border-slate-700 bg-slate-900 px-4 py-2 text-xs font-semibold hover:bg-slate-800">
+        <Link to="/search" className="ss-btn ss-btn-secondary text-xs">
           Advanced Search
         </Link>
       </div>
 
       {/* YouTube Music Discovery Bar */}
-      <section className="rounded-2xl border border-rose-500/25 bg-slate-900/70 p-4 space-y-4">
+      <section className="ss-yt-panel space-y-4 p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="flex items-center gap-2 text-base font-bold text-white">
-              <Video className="h-4 w-4 text-rose-400" /> YouTube Music Discovery
+            <h2 className="flex items-center gap-2 text-base font-bold">
+              <Video className="h-4 w-4 text-[var(--color-highlight)]" /> YouTube Music Discovery
             </h2>
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-[var(--color-muted)]">
               Search official YouTube tracks by title or artist, play via embedded YouTube player, save to playlists, or queue in rooms.
             </p>
           </div>
           {ytMode && (
-            <span
-              className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold uppercase ${
-                ytMode === 'live' ? 'bg-emerald-500/15 text-emerald-300' : 'bg-amber-500/15 text-amber-300'
-              }`}
-            >
+            <span className={`ss-badge uppercase ${ytMode === 'live' ? 'ss-badge-sync' : 'ss-badge-accent'}`}>
               {ytMode === 'live' ? 'Live YouTube Data API v3' : 'Mock Mode (Backend Key Unset)'}
             </span>
           )}
@@ -582,29 +592,26 @@ export function DiscoverPage() {
             e.preventDefault();
             void searchYouTubeMusic(ytQuery);
           }}
-          className="flex gap-2"
+          className="flex flex-col gap-2 sm:flex-row"
         >
           <div className="relative flex-1">
-            <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+            <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-[var(--color-muted)]" />
             <input
               type="search"
               aria-label="Search YouTube music"
               value={ytQuery}
               onChange={(e) => setYtQuery(e.target.value)}
               placeholder="Search YouTube by song title or artist..."
-              className="w-full rounded-xl border border-slate-700 bg-slate-950 py-2 pl-9 pr-3 text-sm text-white focus:border-rose-500 focus:outline-none"
+              className="ss-input py-2 pl-9 pr-3"
             />
           </div>
-          <button
-            type="submit"
-            className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-500"
-          >
+          <button type="submit" className="ss-btn ss-btn-highlight shrink-0">
             Search YouTube
           </button>
         </form>
         {ytError && <ErrorBanner message={ytError} onRetry={() => void searchYouTubeMusic(ytQuery)} />}
         {ytLoading ? (
-          <LoadingSkeleton rows={2} />
+          <InlineProgress label="Searching YouTube catalog..." />
         ) : ytResults.length > 0 ? (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {ytResults.map((t) => (
@@ -627,9 +634,7 @@ export function DiscoverPage() {
         <button
           type="button"
           onClick={() => setSelectedCategory('ALL')}
-          className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
-            selectedCategory === 'ALL' ? 'bg-indigo-500 text-white' : 'bg-slate-900 text-slate-300 hover:bg-slate-800'
-          }`}
+          className={`ss-chip ${selectedCategory === 'ALL' ? 'ss-chip-active' : ''}`}
         >
           All Genres
         </button>
@@ -638,9 +643,7 @@ export function DiscoverPage() {
             key={cat}
             type="button"
             onClick={() => setSelectedCategory(cat)}
-            className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
-              selectedCategory === cat ? 'bg-indigo-500 text-white' : 'bg-slate-900 text-slate-300 hover:bg-slate-800'
-            }`}
+            className={`ss-chip ${selectedCategory === cat ? 'ss-chip-active' : ''}`}
           >
             {cat}
           </button>
@@ -701,11 +704,11 @@ export function DiscoverPage() {
               <Link
                 key={p.id}
                 to={`/playlists/${p.id}`}
-                className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 transition hover:border-indigo-500/40"
+                className="ss-card-interactive p-4"
               >
-                <p className="truncate font-semibold text-white">{p.title}</p>
-                <p className="mt-1 line-clamp-2 text-xs text-slate-400">{p.description || 'Community curated playlist'}</p>
-                <div className="mt-3 flex items-center justify-between text-xs text-slate-400">
+                <p className="truncate font-semibold">{p.title}</p>
+                <p className="mt-1 line-clamp-2 text-xs text-[var(--color-muted)]">{p.description || 'Community curated playlist'}</p>
+                <div className="mt-3 flex items-center justify-between text-xs text-[var(--color-muted)]">
                   <span>by {p.owner?.profile?.displayName ?? p.owner?.username ?? 'User'}</span>
                   <span>
                     {p._count?.items ?? 0} tracks • {p._count?.likes ?? 0} likes
@@ -830,25 +833,25 @@ export function SearchPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold">Search Catalog</h1>
-        <p className="mt-1 text-sm text-slate-400">Find tracks, watch-together videos, artists, and public playlists.</p>
+        <p className="mt-1 text-sm text-[var(--color-muted)]">Find tracks, watch-together videos, artists, and public playlists.</p>
       </div>
 
-      <form onSubmit={onSubmit} className="grid gap-3 rounded-2xl border border-slate-800 bg-slate-900/60 p-4 sm:grid-cols-12">
+      <form onSubmit={onSubmit} className="ss-surface grid gap-3 p-4 sm:grid-cols-12">
         <div className="relative sm:col-span-6">
-          <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-slate-400" />
+          <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-[var(--color-muted)]" />
           <input
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Keywords, artist, genre, or playlist title..."
-            className="w-full rounded-xl border border-slate-700 bg-slate-950 py-2.5 pl-9 pr-3 text-sm text-white focus:border-indigo-500 focus:outline-none"
+            className="ss-input py-2.5 pl-9 pr-3"
           />
         </div>
         <select
           value={type}
           onChange={(e) => setType(e.target.value as typeof type)}
           aria-label="Filter by media type"
-          className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white sm:col-span-2"
+          className="ss-select sm:col-span-2"
         >
           <option value="ALL">All Types</option>
           <option value="TRACK">Tracks</option>
@@ -860,24 +863,21 @@ export function SearchPage() {
           value={provider}
           onChange={(e) => setProvider(e.target.value)}
           aria-label="Filter by provider"
-          className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white sm:col-span-2"
+          className="ss-select sm:col-span-2"
         >
           <option value="">All Providers</option>
           <option value="YOUTUBE">YouTube Music</option>
           <option value="SAMPLE_CC">SAMPLE_CC</option>
           <option value="JAMENDO">JAMENDO</option>
         </select>
-        <button
-          type="submit"
-          className="rounded-xl bg-indigo-500 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-400 sm:col-span-2"
-        >
+        <button type="submit" className="ss-btn ss-btn-primary sm:col-span-2">
           Search
         </button>
       </form>
 
       {history.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className="flex items-center gap-1 text-slate-400">
+          <span className="flex items-center gap-1 text-[var(--color-muted)]">
             <History className="h-3.5 w-3.5" /> Recent:
           </span>
           {history.slice(0, 8).map((entry) => (
@@ -888,20 +888,20 @@ export function SearchPage() {
                 setQuery(entry.query);
                 void runSearch(entry.query, type, provider);
               }}
-              className="rounded-full border border-slate-800 bg-slate-900 px-3 py-1 text-slate-300 hover:border-indigo-500/40"
+              className="ss-pill"
             >
               {entry.query}
             </button>
           ))}
-          <button type="button" onClick={clearHistory} className="ml-auto text-rose-400 hover:underline">
+          <button type="button" onClick={clearHistory} className="ml-auto font-semibold text-[var(--color-danger)] hover:underline">
             Clear history
           </button>
         </div>
       )}
 
       {ytMode && (
-        <div className="flex items-center justify-between rounded-xl border border-rose-500/25 bg-rose-500/10 px-3.5 py-2 text-xs text-rose-200">
-          <span>
+        <div className="ss-yt-panel flex items-center justify-between px-3.5 py-2.5 text-xs">
+          <span className="font-medium">
             YouTube Music Discovery ({ytMode === 'live' ? 'Live YouTube Data API v3' : 'Mock mode — configure a backend YouTube API key for live results'})
           </span>
         </div>
@@ -941,14 +941,14 @@ export function SearchPage() {
                   <Link
                     key={a.artistExternalId}
                     to={`/artists/${encodeURIComponent(a.artistExternalId)}`}
-                    className="flex items-center gap-3 rounded-2xl border border-slate-800 bg-slate-900/60 p-3.5 hover:border-indigo-500/40"
+                    className="ss-card-interactive flex items-center gap-3 p-3.5"
                   >
-                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-indigo-500/15 font-bold text-indigo-300">
+                    <div className="ss-avatar h-11 w-11 shrink-0 text-base">
                       {a.artistName[0]?.toUpperCase() ?? 'A'}
                     </div>
                     <div className="min-w-0">
                       <p className="truncate text-sm font-semibold">{a.artistName}</p>
-                      <p className="text-xs text-slate-400">{a.trackCount} catalog items</p>
+                      <p className="text-xs text-[var(--color-muted)]">{a.trackCount} catalog items</p>
                     </div>
                   </Link>
                 ))}
@@ -964,10 +964,10 @@ export function SearchPage() {
                   <Link
                     key={p.id}
                     to={`/playlists/${p.id}`}
-                    className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 hover:border-indigo-500/40"
+                    className="ss-card-interactive p-4"
                   >
                     <p className="truncate font-semibold">{p.title}</p>
-                    <p className="mt-1 text-xs text-slate-400">
+                    <p className="mt-1 text-xs text-[var(--color-muted)]">
                       {p._count?.items ?? 0} tracks • by {p.owner?.profile?.displayName ?? p.owner?.username ?? 'User'}
                     </p>
                   </Link>
@@ -1022,9 +1022,9 @@ export function ArtistDetailsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-slate-800 bg-slate-900/70 p-6">
+      <div className="ss-hero-panel flex flex-wrap items-center justify-between gap-4 p-6">
         <div className="flex items-center gap-4">
-          <div className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-2xl bg-indigo-500/15 text-2xl font-bold text-indigo-300">
+          <div className="ss-art-thumb h-20 w-20 text-2xl font-bold text-[var(--color-primary)]">
             {artist.artworkUrl ? (
               <img src={artist.artworkUrl} alt={artist.artistName} className="h-full w-full object-cover" />
             ) : (
@@ -1032,16 +1032,16 @@ export function ArtistDetailsPage() {
             )}
           </div>
           <div>
-            <span className="text-xs font-semibold uppercase tracking-wider text-indigo-400">Catalog Artist</span>
-            <h1 className="text-2xl font-bold">{artist.artistName}</h1>
-            <p className="text-xs text-slate-400">{artist.tracks.length} cleared media releases</p>
+            <span className="ss-badge">Catalog Artist</span>
+            <h1 className="mt-2 text-2xl font-bold">{artist.artistName}</h1>
+            <p className="text-xs text-[var(--color-muted)]">{artist.tracks.length} cleared media releases</p>
           </div>
         </div>
         {artist.tracks.length > 0 && (
           <button
             type="button"
             onClick={() => playTrack(artist.tracks[0]!, artist.tracks)}
-            className="inline-flex items-center gap-2 rounded-xl bg-indigo-500 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-400"
+            className="ss-btn ss-btn-primary text-sm"
           >
             <Play className="h-4 w-4" /> Play All Releases
           </button>
@@ -1103,30 +1103,30 @@ export function TrackDetailsPage() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
-      <div className="grid gap-6 rounded-3xl border border-slate-800 bg-slate-900/70 p-6 sm:grid-cols-3">
-        <div className="flex aspect-square items-center justify-center overflow-hidden rounded-2xl bg-slate-950">
+      <div className="ss-hero-panel grid gap-6 p-6 sm:grid-cols-3">
+        <div className="ss-artwork-frame flex aspect-square items-center justify-center">
           {track.artworkUrl ? (
             <img src={track.artworkUrl} alt={track.title} className="h-full w-full object-cover" />
           ) : track.mediaType === 'VIDEO' ? (
-            <Video className="h-12 w-12 text-indigo-400" />
+            <Video className="h-12 w-12 text-[var(--color-secondary)]" />
           ) : (
-            <Disc3 className="h-12 w-12 text-indigo-400" />
+            <Disc3 className="h-12 w-12 text-[var(--color-primary)]" />
           )}
         </div>
 
         <div className="flex flex-col justify-between sm:col-span-2">
           <div>
-            <span className="inline-block rounded-full bg-indigo-500/15 px-2.5 py-0.5 text-xs font-semibold text-indigo-300">
+            <span className="ss-badge">
               {track.provider} • {track.mediaType}
             </span>
-            <h1 className="mt-2 text-2xl font-bold text-white">{track.title}</h1>
+            <h1 className="mt-2.5 text-2xl font-bold">{track.title}</h1>
             <Link
               to={`/artists/${encodeURIComponent(track.artistExternalId || track.artistName)}`}
-              className="mt-1 inline-block text-sm font-medium text-indigo-400 hover:underline"
+              className="mt-1 inline-block text-sm font-semibold text-[var(--color-secondary)] hover:underline"
             >
               {track.artistName}
             </Link>
-            <div className="mt-3 flex flex-wrap gap-3 text-xs text-slate-400">
+            <div className="mt-3 flex flex-wrap gap-3 text-xs text-[var(--color-muted)]">
               {track.albumTitle && <span>Album: {track.albumTitle}</span>}
               {track.category && <span>Genre: {track.category}</span>}
               <span className="flex items-center gap-1">
@@ -1134,7 +1134,7 @@ export function TrackDetailsPage() {
               </span>
             </div>
             {track.licenseInfo && (
-              <p className="mt-3 rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2 text-xs text-slate-300">
+              <p className="ss-subcard mt-3 px-3 py-2 text-xs text-[var(--color-muted)]">
                 License: {track.licenseInfo}
               </p>
             )}
@@ -1144,7 +1144,7 @@ export function TrackDetailsPage() {
             <button
               type="button"
               onClick={() => playTrack(track)}
-              className="inline-flex items-center gap-2 rounded-xl bg-indigo-500 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-400"
+              className="ss-btn ss-btn-primary text-xs"
             >
               <Play className="h-4 w-4" /> Play Now
             </button>
@@ -1154,21 +1154,21 @@ export function TrackDetailsPage() {
                 setQueue(queue.some((q) => q.id === track.id) ? queue : [...queue, track]);
                 pushToast('info', `Queued "${track.title}"`);
               }}
-              className="inline-flex items-center gap-2 rounded-xl border border-slate-700 px-3.5 py-2 text-xs font-semibold hover:bg-slate-800"
+              className="ss-btn ss-btn-secondary text-xs"
             >
               <ListPlus className="h-4 w-4" /> Add to Queue
             </button>
             <button
               type="button"
               onClick={() => openSaveModal(track)}
-              className="inline-flex items-center gap-2 rounded-xl border border-slate-700 px-3.5 py-2 text-xs font-semibold hover:bg-slate-800"
+              className="ss-btn ss-btn-secondary text-xs"
             >
               <Plus className="h-4 w-4" /> Save to Playlist
             </button>
             <button
               type="button"
               onClick={() => navigate(`/rooms/new?mediaRefId=${track.id}&mode=${track.mediaType === 'VIDEO' ? 'WATCH_TOGETHER' : 'MUSIC'}`)}
-              className="inline-flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20"
+              className="ss-btn ss-badge-success text-xs font-semibold"
             >
               <Radio className="h-4 w-4" /> Start Sync Room
             </button>
@@ -1177,7 +1177,7 @@ export function TrackDetailsPage() {
                 href={track.externalUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1 rounded-xl border border-slate-700 px-3.5 py-2 text-xs font-semibold text-slate-300 hover:bg-slate-800"
+                className="ss-btn ss-btn-secondary text-xs"
               >
                 Source <ExternalLink className="h-3.5 w-3.5" />
               </a>
@@ -1221,7 +1221,7 @@ export function FullPlayerPage() {
         title="No media currently loaded"
         description="Start playing any Creative Commons track or Jamendo release from Discover or Playlists."
         action={
-          <Link to="/discover" className="rounded-xl bg-indigo-500 px-4 py-2 text-xs font-semibold text-white">
+          <Link to="/discover" className="ss-btn ss-btn-primary text-xs">
             Explore Catalog
           </Link>
         }
@@ -1231,18 +1231,18 @@ export function FullPlayerPage() {
 
   return (
     <div className="grid gap-6 lg:grid-cols-12">
-      <div className="rounded-3xl border border-slate-800 bg-slate-900/70 p-6 lg:col-span-7">
+      <div className="ss-hero-panel p-5 sm:p-6 lg:col-span-7">
         <div className="mx-auto flex max-w-md flex-col items-center text-center">
-          <div className="flex aspect-square w-full max-w-xs items-center justify-center overflow-hidden rounded-3xl bg-slate-950 shadow-2xl">
+          <div className="ss-artwork-frame flex aspect-square w-full max-w-xs items-center justify-center rounded-3xl">
             {currentTrack.artworkUrl ? (
               <img src={currentTrack.artworkUrl} alt={currentTrack.title} className="h-full w-full object-cover" />
             ) : (
-              <Disc3 className={`h-20 w-20 text-indigo-400 ${isPlaying ? 'animate-spin motion-reduce:animate-none' : ''}`} style={{ animationDuration: '9s' }} />
+              <Disc3 className={`h-20 w-20 text-[var(--color-primary)] ${isPlaying ? 'animate-spin motion-reduce:animate-none' : ''}`} style={{ animationDuration: '9s' }} />
             )}
           </div>
 
-          <h1 className="mt-6 text-xl font-bold text-white">{currentTrack.title}</h1>
-          <p className="mt-1 text-sm text-slate-400">
+          <h1 className="mt-6 text-xl font-bold">{currentTrack.title}</h1>
+          <p className="mt-1 text-sm text-[var(--color-muted)]">
             {currentTrack.artistName} • {currentTrack.provider}
           </p>
 
@@ -1261,9 +1261,9 @@ export function FullPlayerPage() {
               max={Math.max(durationMs, 1000)}
               value={Math.min(positionMs, Math.max(durationMs, 1000))}
               onChange={(e) => requestSeek(Number(e.target.value))}
-              className="w-full accent-indigo-500"
+              className="ss-range w-full"
             />
-            <div className="mt-1 flex justify-between font-mono text-xs text-slate-400">
+            <div className="mt-1 flex justify-between font-mono text-xs text-[var(--color-muted)]">
               <span>{formatMs(positionMs)}</span>
               <span>{formatMs(durationMs)}</span>
             </div>
@@ -1274,36 +1274,36 @@ export function FullPlayerPage() {
               type="button"
               onClick={toggleShuffle}
               aria-label="Toggle shuffle"
-              className={`rounded-lg p-2 ${shuffle ? 'text-indigo-400' : 'text-slate-400 hover:text-white'}`}
+              className={`rounded-lg p-2 ${shuffle ? 'text-[var(--color-secondary)]' : 'text-[var(--color-muted)] hover:text-[var(--color-text)]'}`}
             >
               <Shuffle className="h-4 w-4" />
             </button>
-            <button type="button" onClick={prevTrack} aria-label="Previous track" className="rounded-lg p-2 text-slate-200 hover:bg-slate-800">
+            <button type="button" onClick={prevTrack} aria-label="Previous track" className="ss-btn ss-btn-ghost p-2">
               <SkipBack className="h-5 w-5" />
             </button>
             <button
               type="button"
               onClick={() => setIsPlaying(!isPlaying)}
               aria-label={isPlaying ? 'Pause' : 'Play'}
-              className="flex h-12 w-12 items-center justify-center rounded-full bg-indigo-500 text-white shadow-lg hover:bg-indigo-400"
+              className="ss-play-fab h-12 w-12"
             >
               {isPlaying ? <Pause className="h-5 w-5" /> : <Play className="ml-0.5 h-5 w-5" />}
             </button>
-            <button type="button" onClick={nextTrack} aria-label="Next track" className="rounded-lg p-2 text-slate-200 hover:bg-slate-800">
+            <button type="button" onClick={nextTrack} aria-label="Next track" className="ss-btn ss-btn-ghost p-2">
               <SkipForward className="h-5 w-5" />
             </button>
             <button
               type="button"
               onClick={toggleRepeat}
               aria-label="Toggle repeat"
-              className={`rounded-lg p-2 ${repeat ? 'text-indigo-400' : 'text-slate-400 hover:text-white'}`}
+              className={`rounded-lg p-2 ${repeat ? 'text-[var(--color-secondary)]' : 'text-[var(--color-muted)] hover:text-[var(--color-text)]'}`}
             >
               <Repeat className="h-4 w-4" />
             </button>
           </div>
 
           <div className="mt-5 flex w-48 items-center gap-2">
-            <button type="button" onClick={toggleMute} aria-label="Toggle mute" className="text-slate-400 hover:text-white">
+            <button type="button" onClick={toggleMute} aria-label="Toggle mute" className="text-[var(--color-muted)] hover:text-[var(--color-text)]">
               {muted || volume === 0 ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
             </button>
             <input
@@ -1314,20 +1314,20 @@ export function FullPlayerPage() {
               step={0.05}
               value={muted ? 0 : volume}
               onChange={(e) => setVolume(Number(e.target.value))}
-              className="w-full accent-indigo-500"
+              className="ss-range w-full"
             />
           </div>
         </div>
       </div>
 
-      <div className="rounded-3xl border border-slate-800 bg-slate-900/70 p-6 lg:col-span-5">
+      <div className="ss-surface p-5 sm:p-6 lg:col-span-5">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-base font-bold">Up Next Queue ({queue.length})</h2>
           {queue.length > 1 && (
             <button
               type="button"
               onClick={() => setQueue([currentTrack])}
-              className="text-xs text-rose-400 hover:underline"
+              className="text-xs font-semibold text-[var(--color-danger)] hover:underline"
             >
               Clear Upcoming
             </button>
@@ -1339,8 +1339,8 @@ export function FullPlayerPage() {
             return (
               <div
                 key={item.id}
-                className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-sm ${
-                  active ? 'border-indigo-500/50 bg-indigo-500/10' : 'border-slate-800 bg-slate-950/60'
+                className={`ss-subcard flex items-center justify-between gap-2 px-3 py-2.5 text-sm ${
+                  active ? 'border-[var(--color-border-strong)] bg-[rgba(139,92,246,0.12)]' : ''
                 }`}
               >
                 <button
@@ -1348,15 +1348,15 @@ export function FullPlayerPage() {
                   onClick={() => playTrack(item, queue)}
                   className="min-w-0 flex-1 text-left"
                 >
-                  <p className="truncate font-medium text-white">{item.title}</p>
-                  <p className="truncate text-xs text-slate-400">{item.artistName}</p>
+                  <p className="truncate font-medium text-[var(--color-text)]">{item.title}</p>
+                  <p className="truncate text-xs text-[var(--color-muted)]">{item.artistName}</p>
                 </button>
                 {!active && (
                   <button
                     type="button"
                     aria-label={`Remove ${item.title} from queue`}
                     onClick={() => setQueue(queue.filter((q) => q.id !== item.id))}
-                    className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-rose-400"
+                    className="ss-btn ss-btn-ghost min-h-8 p-1.5 text-[var(--color-muted)] hover:text-[var(--color-danger)]"
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>

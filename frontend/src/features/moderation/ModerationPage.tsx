@@ -90,15 +90,15 @@ export function ModerationPage() {
     <div className="space-y-8">
       <div>
         <h1 className="flex items-center gap-2 text-2xl font-bold">
-          <Shield className="h-6 w-6 text-amber-400" /> Safety &amp; Moderation Dashboard
+          <Shield className="h-6 w-6 text-[var(--color-warning)]" /> Safety &amp; Moderation Dashboard
         </h1>
-        <p className="mt-1 text-sm text-slate-400">
+        <p className="mt-1 text-sm text-[var(--color-muted)]">
           Review abuse reports and apply auditable safety actions ({user?.globalRole}).
         </p>
       </div>
 
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4">
-        <label htmlFor="mod-reason" className="block text-xs font-medium text-slate-300">
+      <div className="ss-surface p-4 sm:p-5">
+        <label htmlFor="mod-reason" className="block text-xs font-medium text-[var(--color-muted)]">
           Default Audit Action Rationale
         </label>
         <input
@@ -106,7 +106,7 @@ export function ModerationPage() {
           type="text"
           value={reasonNote}
           onChange={(e) => setReasonNote(e.target.value)}
-          className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+          className="ss-input mt-1.5"
         />
       </div>
 
@@ -115,32 +115,30 @@ export function ModerationPage() {
       ) : (
         <div className="space-y-3">
           {reports.map((r) => (
-            <div key={r.id} className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4">
+            <div key={r.id} className="ss-surface p-4 sm:p-5">
               <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <div className="flex items-center gap-2 text-xs">
-                    <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 font-semibold text-amber-300">
-                      {r.targetType}
-                    </span>
-                    <span className="rounded-full bg-slate-800 px-2.5 py-0.5 font-semibold text-slate-300">{r.status}</span>
-                    <span className="text-slate-400">by @{r.reporter?.username ?? 'user'}</span>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className="ss-badge ss-badge-warning">{r.targetType}</span>
+                    <span className="ss-badge">{r.status}</span>
+                    <span className="text-[var(--color-muted)]">by @{r.reporter?.username ?? 'user'}</span>
                   </div>
                   <p className="mt-2 font-semibold">{r.reason}</p>
-                  {r.details && <p className="mt-1 text-xs text-slate-300">{r.details}</p>}
-                  <p className="mt-1 font-mono text-[11px] text-slate-500">Target ID: {r.targetId}</p>
+                  {r.details && <p className="mt-1 text-xs text-[var(--color-muted)]">{r.details}</p>}
+                  <p className="mt-1 font-mono text-[11px] text-[var(--color-muted)]">Target ID: {r.targetId}</p>
                 </div>
                 <div className="flex flex-wrap gap-1.5 text-xs">
                   <button
                     type="button"
                     onClick={() => applyAction(r, 'DISMISS')}
-                    className="rounded-lg border border-slate-700 px-3 py-1.5 hover:bg-slate-800"
+                    className="ss-btn ss-btn-secondary min-h-8 px-3 py-1.5 text-xs"
                   >
                     Dismiss
                   </button>
                   <button
                     type="button"
                     onClick={() => applyAction(r, 'WARN')}
-                    className="rounded-lg bg-amber-500/20 px-3 py-1.5 font-semibold text-amber-300 hover:bg-amber-500/30"
+                    className="ss-btn ss-badge-warning min-h-8 px-3 py-1.5 text-xs font-semibold"
                   >
                     Warn
                   </button>
@@ -149,14 +147,14 @@ export function ModerationPage() {
                       <button
                         type="button"
                         onClick={() => applyAction(r, 'SUSPEND')}
-                        className="rounded-lg bg-orange-500/20 px-3 py-1.5 font-semibold text-orange-300 hover:bg-orange-500/30"
+                        className="ss-btn ss-badge-warning min-h-8 px-3 py-1.5 text-xs font-semibold"
                       >
                         Suspend 24h
                       </button>
                       <button
                         type="button"
                         onClick={() => applyAction(r, 'BAN')}
-                        className="rounded-lg bg-rose-500/20 px-3 py-1.5 font-semibold text-rose-300 hover:bg-rose-500/30"
+                        className="ss-btn ss-btn-danger min-h-8 px-3 py-1.5 text-xs"
                       >
                         Ban
                       </button>
@@ -166,7 +164,7 @@ export function ModerationPage() {
                     <button
                       type="button"
                       onClick={() => applyAction(r, 'FORCE_CLOSE_ROOM')}
-                      className="rounded-lg bg-rose-500/20 px-3 py-1.5 font-semibold text-rose-300 hover:bg-rose-500/30"
+                      className="ss-btn ss-btn-danger min-h-8 px-3 py-1.5 text-xs"
                     >
                       Close Room
                     </button>
@@ -181,15 +179,15 @@ export function ModerationPage() {
       {auditLogs.length > 0 && (
         <section>
           <h2 className="mb-3 flex items-center gap-2 text-lg font-bold">
-            <ShieldCheck className="h-5 w-5 text-emerald-400" /> Admin Audit Log
+            <ShieldCheck className="h-5 w-5 text-[var(--color-success)]" /> Admin Audit Log
           </h2>
           <div className="space-y-1.5">
             {auditLogs.slice(0, 20).map((log) => (
-              <div key={log.id} className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-900/50 px-3.5 py-2 text-xs">
+              <div key={log.id} className="ss-subcard flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs">
                 <span>
-                  <strong className="text-indigo-300">{log.actionType}</strong> • {log.targetType} ({log.targetId ?? 'n/a'})
+                  <strong className="text-[var(--color-secondary)]">{log.actionType}</strong> • {log.targetType} ({log.targetId ?? 'n/a'})
                 </span>
-                <span className="text-slate-500">{new Date(log.createdAt).toLocaleString()}</span>
+                <span className="text-[var(--color-muted)]">{new Date(log.createdAt).toLocaleString()}</span>
               </div>
             ))}
           </div>

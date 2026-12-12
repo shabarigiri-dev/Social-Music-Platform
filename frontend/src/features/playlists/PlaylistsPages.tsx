@@ -96,13 +96,13 @@ export function PlaylistsIndexPage() {
     <div className="space-y-8">
       <div>
         <h1 className="flex items-center gap-2 text-2xl font-bold">
-          <ListMusic className="h-6 w-6 text-indigo-400" /> Your Playlists
+          <ListMusic className="h-6 w-6 text-[var(--color-primary)]" /> Your Playlists
         </h1>
-        <p className="mt-1 text-sm text-slate-400">Create solo or collaborative collections to share or load into rooms.</p>
+        <p className="mt-1 text-sm text-[var(--color-muted)]">Create solo or collaborative collections to share or load into rooms.</p>
       </div>
 
-      <form onSubmit={handleCreate} className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
-        <h2 className="text-sm font-bold text-white">New Playlist</h2>
+      <form onSubmit={handleCreate} className="ss-surface p-5">
+        <h2 className="text-sm font-bold">New Playlist</h2>
         <div className="mt-3 grid gap-3 sm:grid-cols-12">
           <input
             type="text"
@@ -111,7 +111,7 @@ export function PlaylistsIndexPage() {
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="Playlist title"
-            className="rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white sm:col-span-4"
+            className="ss-input sm:col-span-4"
           />
           <input
             type="text"
@@ -119,13 +119,13 @@ export function PlaylistsIndexPage() {
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             placeholder="Optional description"
-            className="rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white sm:col-span-4"
+            className="ss-input sm:col-span-4"
           />
           <select
             value={visibility}
             onChange={(e) => setVisibility(e.target.value as typeof visibility)}
             aria-label="Playlist visibility"
-            className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white sm:col-span-2"
+            className="ss-select sm:col-span-2"
           >
             <option value="PUBLIC">Public</option>
             <option value="FRIENDS_ONLY">Friends Only</option>
@@ -134,17 +134,17 @@ export function PlaylistsIndexPage() {
           <button
             type="submit"
             disabled={creating}
-            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-indigo-500 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-400 disabled:opacity-50 sm:col-span-2"
+            className="ss-btn ss-btn-primary sm:col-span-2"
           >
             <Plus className="h-4 w-4" /> {creating ? 'Saving...' : 'Create'}
           </button>
         </div>
-        <label className="mt-3 inline-flex items-center gap-2 text-xs text-slate-300">
+        <label className="mt-3 inline-flex items-center gap-2 text-xs text-[var(--color-muted)]">
           <input
             type="checkbox"
             checked={isCollaborative}
             onChange={(e) => setIsCollaborative(e.target.checked)}
-            className="rounded border-slate-700 bg-slate-950"
+            className="ss-checkbox"
           />
           Allow collaborative editing
         </label>
@@ -161,20 +161,20 @@ export function PlaylistsIndexPage() {
             <Link
               key={p.id}
               to={`/playlists/${p.id}`}
-              className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-slate-900/60 p-4 transition hover:border-indigo-500/40"
+              className="ss-card-interactive flex flex-col justify-between p-4"
             >
               <div>
-                <div className="mb-3 flex aspect-video items-center justify-center overflow-hidden rounded-xl bg-slate-950">
+                <div className="ss-artwork-frame mb-3 flex aspect-video items-center justify-center">
                   {p.coverUrl ? (
                     <img src={resolveBackendAssetUrl(p.coverUrl) ?? ''} alt={p.title} className="h-full w-full object-cover" />
                   ) : (
-                    <ListMusic className="h-10 w-10 text-indigo-400/70" />
+                    <ListMusic className="h-10 w-10 text-[var(--color-primary)] opacity-75" />
                   )}
                 </div>
-                <p className="truncate text-base font-semibold text-white">{p.title}</p>
-                {p.description && <p className="mt-1 line-clamp-2 text-xs text-slate-400">{p.description}</p>}
+                <p className="truncate text-base font-semibold">{p.title}</p>
+                {p.description && <p className="mt-1 line-clamp-2 text-xs text-[var(--color-muted)]">{p.description}</p>}
               </div>
-              <div className="mt-3 flex items-center justify-between text-xs text-slate-400">
+              <div className="mt-3 flex items-center justify-between text-xs text-[var(--color-muted)]">
                 <span className="inline-flex items-center gap-1">
                   {p.visibility === 'PRIVATE' ? <Lock className="h-3.5 w-3.5" /> : <Users className="h-3.5 w-3.5" />}
                   {p.visibility}
@@ -341,22 +341,22 @@ export function PlaylistDetailsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-5 rounded-3xl border border-slate-800 bg-slate-900/70 p-6">
-        <div className="flex flex-wrap items-center gap-5">
-          <div className="flex h-28 w-28 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-slate-950">
+      <div className="ss-hero-panel flex flex-wrap items-start justify-between gap-5 p-5 sm:p-6">
+        <div className="flex flex-wrap items-center gap-4 sm:gap-5">
+          <div className="ss-artwork-frame flex h-24 w-24 shrink-0 items-center justify-center sm:h-28 sm:w-28">
             {playlist.coverUrl ? (
               <img src={resolveBackendAssetUrl(playlist.coverUrl) ?? ''} alt={playlist.title} className="h-full w-full object-cover" />
             ) : (
-              <ListMusic className="h-10 w-10 text-indigo-400" />
+              <ListMusic className="h-10 w-10 text-[var(--color-primary)]" />
             )}
           </div>
           <div>
-            <span className="text-xs font-semibold uppercase tracking-wider text-indigo-400">
+            <span className="ss-badge">
               {playlist.visibility} {playlist.isCollaborative ? '• Collaborative' : ''}
             </span>
-            <h1 className="mt-1 text-2xl font-bold">{playlist.title}</h1>
-            {playlist.description && <p className="mt-1 max-w-xl text-sm text-slate-300">{playlist.description}</p>}
-            <p className="mt-2 text-xs text-slate-400">
+            <h1 className="mt-2 text-2xl font-bold">{playlist.title}</h1>
+            {playlist.description && <p className="mt-1 max-w-xl text-sm text-[var(--color-muted)]">{playlist.description}</p>}
+            <p className="mt-2 text-xs text-[var(--color-muted)]">
               Curated by {playlist.owner?.profile?.displayName ?? playlist.owner?.username ?? 'User'} • {tracks.length} tracks •{' '}
               {playlist._count?.likes ?? 0} likes
             </p>
@@ -368,7 +368,7 @@ export function PlaylistDetailsPage() {
             <button
               type="button"
               onClick={() => playTrack(tracks[0]!, tracks)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-500 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-400"
+              className="ss-btn ss-btn-primary text-xs"
             >
               <Play className="h-4 w-4" /> Play Playlist
             </button>
@@ -376,8 +376,8 @@ export function PlaylistDetailsPage() {
           <button
             type="button"
             onClick={handleToggleLike}
-            className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold ${
-              liked ? 'border-rose-500/40 bg-rose-500/15 text-rose-300' : 'border-slate-700 text-slate-200 hover:bg-slate-800'
+            className={`ss-btn text-xs ${
+              liked ? 'ss-btn-highlight' : 'ss-btn-secondary'
             }`}
           >
             <Heart className="h-4 w-4" /> {liked ? 'Liked' : 'Like'}
@@ -387,11 +387,11 @@ export function PlaylistDetailsPage() {
               <button
                 type="button"
                 onClick={() => setEditing(!editing)}
-                className="rounded-xl border border-slate-700 px-3.5 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-800"
+                className="ss-btn ss-btn-secondary text-xs"
               >
                 {editing ? 'Cancel Edit' : 'Edit Details'}
               </button>
-              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-700 px-3.5 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-800">
+              <label className="ss-btn ss-btn-secondary cursor-pointer text-xs">
                 <ImagePlus className="h-4 w-4" /> Upload Cover
                 <input
                   type="file"
@@ -405,7 +405,7 @@ export function PlaylistDetailsPage() {
                 <button
                   type="button"
                   onClick={() => setConfirmDelete(true)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 px-3.5 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-500/15"
+                  className="ss-btn ss-btn-danger text-xs"
                 >
                   <Trash2 className="h-4 w-4" /> Delete
                 </button>
@@ -413,7 +413,7 @@ export function PlaylistDetailsPage() {
                 <button
                   type="button"
                   onClick={handleDeletePlaylist}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-500"
+                  className="ss-btn ss-btn-danger text-xs font-bold"
                 >
                   Confirm Delete
                 </button>
@@ -424,7 +424,7 @@ export function PlaylistDetailsPage() {
       </div>
 
       {editing && isOwner && (
-        <form onSubmit={handleSaveMeta} className="grid gap-3 rounded-2xl border border-indigo-500/30 bg-slate-900 p-4 sm:grid-cols-12">
+        <form onSubmit={handleSaveMeta} className="ss-surface grid gap-3 border-[var(--color-border-strong)] p-4 sm:grid-cols-12">
           <input
             type="text"
             aria-label="Edit playlist title"
@@ -432,7 +432,7 @@ export function PlaylistDetailsPage() {
             value={editTitle}
             onChange={(e) => setEditTitle(e.target.value)}
             placeholder="Title"
-            className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white sm:col-span-4"
+            className="ss-input sm:col-span-4"
           />
           <input
             type="text"
@@ -440,19 +440,19 @@ export function PlaylistDetailsPage() {
             value={editDescription}
             onChange={(e) => setEditDescription(e.target.value)}
             placeholder="Description"
-            className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white sm:col-span-4"
+            className="ss-input sm:col-span-4"
           />
           <select
             aria-label="Edit playlist visibility"
             value={editVisibility}
             onChange={(e) => setEditVisibility(e.target.value as typeof editVisibility)}
-            className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white sm:col-span-2"
+            className="ss-select sm:col-span-2"
           >
             <option value="PUBLIC">Public</option>
             <option value="FRIENDS_ONLY">Friends Only</option>
             <option value="PRIVATE">Private</option>
           </select>
-          <button type="submit" className="rounded-xl bg-indigo-500 px-4 py-2 text-xs font-semibold text-white sm:col-span-2">
+          <button type="submit" className="ss-btn ss-btn-primary text-xs sm:col-span-2">
             Save
           </button>
         </form>
@@ -466,13 +466,13 @@ export function PlaylistDetailsPage() {
             value={filterText}
             onChange={(e) => setFilterText(e.target.value)}
             placeholder="Filter tracks in this playlist by title, artist, or provider..."
-            className="w-full rounded-xl border border-slate-800 bg-slate-900/60 px-3.5 py-2 text-xs text-white focus:border-indigo-500 focus:outline-none"
+            className="ss-input text-xs"
           />
           {filterText && (
             <button
               type="button"
               onClick={() => setFilterText('')}
-              className="shrink-0 rounded-xl border border-slate-700 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800"
+              className="ss-btn ss-btn-secondary shrink-0 text-xs"
             >
               Clear
             </button>
@@ -485,7 +485,7 @@ export function PlaylistDetailsPage() {
           title="This playlist is empty"
           description="Browse Discover or Search to add Creative Commons or Jamendo tracks here."
           action={
-            <Link to="/discover" className="rounded-xl bg-indigo-500 px-4 py-2 text-xs font-semibold text-white">
+            <Link to="/discover" className="ss-btn ss-btn-primary text-xs">
               Browse Music
             </Link>
           }
@@ -497,21 +497,21 @@ export function PlaylistDetailsPage() {
           {visibleItems.map((item, idx) => (
             <div
               key={item.id}
-              className="flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/50 px-4 py-3"
+              className="ss-subcard ss-subcard-hover flex items-center justify-between gap-3 px-4 py-3"
             >
               <div className="flex min-w-0 items-center gap-3">
                 <button
                   type="button"
                   onClick={() => playTrack(item.mediaRef, tracks)}
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-indigo-500/20 text-indigo-300 hover:bg-indigo-500 hover:text-white"
+                  className="ss-play-fab flex h-8 w-8 shrink-0 items-center justify-center rounded-full"
                 >
                   <Play className="ml-0.5 h-3.5 w-3.5" />
                 </button>
                 <div className="min-w-0">
-                  <Link to={`/tracks/${item.mediaRef.id}`} className="block truncate text-sm font-medium hover:text-indigo-300">
+                  <Link to={`/tracks/${item.mediaRef.id}`} className="block truncate text-sm font-medium hover:text-[var(--color-secondary)]">
                     {item.mediaRef.title}
                   </Link>
-                  <p className="truncate text-xs text-slate-400">
+                  <p className="truncate text-xs text-[var(--color-muted)]">
                     {item.mediaRef.artistName} • {item.mediaRef.provider}
                   </p>
                 </div>
@@ -523,7 +523,7 @@ export function PlaylistDetailsPage() {
                     aria-label="Move up"
                     disabled={idx === 0}
                     onClick={() => handleMove(idx, -1)}
-                    className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 disabled:opacity-30"
+                    className="ss-btn ss-btn-ghost min-h-8 p-1.5 text-[var(--color-muted)]"
                   >
                     <ArrowUp className="h-4 w-4" />
                   </button>
@@ -532,7 +532,7 @@ export function PlaylistDetailsPage() {
                     aria-label="Move down"
                     disabled={idx === playlist.items!.length - 1}
                     onClick={() => handleMove(idx, 1)}
-                    className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 disabled:opacity-30"
+                    className="ss-btn ss-btn-ghost min-h-8 p-1.5 text-[var(--color-muted)]"
                   >
                     <ArrowDown className="h-4 w-4" />
                   </button>
@@ -540,7 +540,7 @@ export function PlaylistDetailsPage() {
                     type="button"
                     aria-label="Remove item"
                     onClick={() => handleRemoveItem(item.id)}
-                    className="rounded-lg p-1.5 text-rose-400 hover:bg-slate-800"
+                    className="ss-btn ss-btn-ghost min-h-8 p-1.5 text-[var(--color-danger)]"
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>
