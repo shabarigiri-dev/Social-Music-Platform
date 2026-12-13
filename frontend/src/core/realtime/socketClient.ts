@@ -22,6 +22,63 @@ class RealtimeSocketManager {
   private calibrationTimer: number | null = null;
   private calibrationBurstTimers: number[] = [];
   private listeners = new Set<(telemetry: SyncTelemetry) => void>();
+  private recoveryListeners = new Set<() => void>();
+  private networkListenersBound = false;
+
+  private bindNetworkListeners(): void {
+    if (this.networkListenersBound || typeof window === 'undefined') return;
+    this.networkListenersBound = true;
+    window.addEventListener('online', this.handleNetworkOrVisibilityResume);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this.handleVisibilityChange);
+    }
+  }
+
+  private unbindNetworkListeners(): void {
+    if (!this.networkListenersBound || typeof window === 'undefined') return;
+    this.networkListenersBound = false;
+    window.removeEventListener('online', this.handleNetworkOrVisibilityResume);
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.handleVisibilityChange);
+    }
+  }
+
+  private handleVisibilityChange = (): void => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+      this.handleNetworkOrVisibilityResume();
+    }
+  };
+
+  private handleNetworkOrVisibilityResume = (): void => {
+    const s = this.socket;
+    if (!s) return;
+    const token = useAuthStore.getState().accessToken;
+    if (token) s.auth = { token };
+
+    if (!s.connected) {
+      s.connect();
+      return;
+    }
+
+    // Fast heartbeat probe detects zombie half-open WebSockets within 2s instead of waiting 25-45s pingTimeout
+    let settled = false;
+    const zombieTimer = window.setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      s.disconnect().connect();
+    }, 2000);
+
+    s.emit('sync:ping', { clientSentAt: Date.now(), seq: this.syncSamples + 1 }, (ack?: { ok?: boolean }) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(zombieTimer);
+      if (ack?.ok) {
+        for (const cb of this.recoveryListeners) {
+          cb();
+        }
+      }
+    });
+  };
 
   private emitTelemetry(): void {
     const snapshot = this.getSyncTelemetry();
@@ -109,9 +166,13 @@ class RealtimeSocketManager {
       auth: { token },
       withCredentials: true,
       reconnection: true,
+      reconnectionAttempts: Infinity,
       reconnectionDelay: 600,
-      reconnectionDelayMax: 4000,
+      reconnectionDelayMax: 5000,
+      randomizationFactor: 0.4,
     });
+
+    this.bindNetworkListeners();
 
     s.on('connect', () => {
       this.calibrateClock();
@@ -162,7 +223,15 @@ class RealtimeSocketManager {
     };
   }
 
+  public subscribeRecovery(cb: () => void): () => void {
+    this.recoveryListeners.add(cb);
+    return () => {
+      this.recoveryListeners.delete(cb);
+    };
+  }
+
   public disconnect(): void {
+    this.unbindNetworkListeners();
     this.clearCalibrationTimers();
     this.bestRttMs = Infinity;
     this.syncSamples = 0;

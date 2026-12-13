@@ -27,6 +27,7 @@ import { ApiError, apiRequest } from '../../core/api/client';
 import { type MediaTrack, usePlayerStore } from '../../core/store/usePlayerStore';
 import { useAuthStore } from '../../core/store/useAuthStore';
 import { EmptyState, ErrorBanner, InlineProgress, LoadingSkeleton } from '../../shared/components/UIPrimitives';
+import { warmYouTubeIframeApi } from '../../shared/components/YouTubeEmbedPlayer';
 
 interface PublicPlaylistSummary {
   id: string;
@@ -168,7 +169,7 @@ function TrackCard({
       <div>
         <div className="ss-artwork-frame mb-3 flex aspect-video items-center justify-center">
           {track.artworkUrl ? (
-            <img src={track.artworkUrl} alt={track.title} className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]" />
+            <img src={track.artworkUrl} alt={track.title} loading="lazy" decoding="async" className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]" />
           ) : (
             <Disc3 className="h-10 w-10 text-[var(--color-primary)] opacity-75" />
           )}
@@ -498,6 +499,7 @@ export function DiscoverPage() {
   }, []);
 
   useEffect(() => {
+    warmYouTubeIframeApi();
     void Promise.resolve().then(() => load());
   }, [load]);
 
@@ -1026,7 +1028,7 @@ export function ArtistDetailsPage() {
         <div className="flex items-center gap-4">
           <div className="ss-art-thumb h-20 w-20 text-2xl font-bold text-[var(--color-primary)]">
             {artist.artworkUrl ? (
-              <img src={artist.artworkUrl} alt={artist.artistName} className="h-full w-full object-cover" />
+              <img src={artist.artworkUrl} alt={artist.artistName} loading="lazy" decoding="async" className="h-full w-full object-cover" />
             ) : (
               artist.artistName[0]?.toUpperCase()
             )}

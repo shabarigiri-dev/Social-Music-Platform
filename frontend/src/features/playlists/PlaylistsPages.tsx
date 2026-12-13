@@ -166,7 +166,7 @@ export function PlaylistsIndexPage() {
               <div>
                 <div className="ss-artwork-frame mb-3 flex aspect-video items-center justify-center">
                   {p.coverUrl ? (
-                    <img src={resolveBackendAssetUrl(p.coverUrl) ?? ''} alt={p.title} className="h-full w-full object-cover" />
+                    <img src={resolveBackendAssetUrl(p.coverUrl) ?? ''} alt={p.title} loading="lazy" decoding="async" className="h-full w-full object-cover" />
                   ) : (
                     <ListMusic className="h-10 w-10 text-[var(--color-primary)] opacity-75" />
                   )}
@@ -345,7 +345,7 @@ export function PlaylistDetailsPage() {
         <div className="flex flex-wrap items-center gap-4 sm:gap-5">
           <div className="ss-artwork-frame flex h-24 w-24 shrink-0 items-center justify-center sm:h-28 sm:w-28">
             {playlist.coverUrl ? (
-              <img src={resolveBackendAssetUrl(playlist.coverUrl) ?? ''} alt={playlist.title} className="h-full w-full object-cover" />
+              <img src={resolveBackendAssetUrl(playlist.coverUrl) ?? ''} alt={playlist.title} decoding="async" className="h-full w-full object-cover" />
             ) : (
               <ListMusic className="h-10 w-10 text-[var(--color-primary)]" />
             )}

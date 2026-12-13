@@ -5,6 +5,7 @@ import { refreshAccessToken } from './core/api/client';
 import { useAuthStore } from './core/store/useAuthStore';
 import { socketManager } from './core/realtime/socketClient';
 import { ErrorBoundary, InlineProgress, ToastContainer } from './shared/components/UIPrimitives';
+import { RouteSeoManager } from './core/seo/RouteSeoManager';
 import { AppShell } from './shared/layouts/AppShell';
 import { LandingPage, LegalPage, LoginPage, RegisterPage, VerifyEmailPage } from './features/auth/AuthPages';
 
@@ -201,6 +202,7 @@ export function App() {
 
   return (
     <ErrorBoundary>
+      <RouteSeoManager />
       <ToastContainer />
       <Suspense fallback={<InlineRouteFallback />}>
         <Routes>

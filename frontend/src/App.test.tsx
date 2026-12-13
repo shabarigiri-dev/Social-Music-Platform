@@ -655,6 +655,107 @@ describe('SoundSync Frontend Application', () => {
     }
   });
 
+  it('prevents YouTube playback feedback loops, avoids seeking during BUFFERING, and distinguishes buffering state', async () => {
+    const playVideo = vi.fn();
+    const pauseVideo = vi.fn();
+    const seekTo = vi.fn();
+    const destroy = vi.fn();
+    const onPlaybackChange = vi.fn();
+    let currentState = -1;
+    let currentTimeSec = 10;
+    let events: {
+      onReady?: (e: { target: unknown }) => void;
+      onStateChange?: (e: { data: number; target: unknown }) => void;
+    } = {};
+
+    const mockPlayer = {
+      playVideo: () => {
+        currentState = 1;
+        playVideo();
+      },
+      pauseVideo: () => {
+        currentState = 2;
+        pauseVideo();
+      },
+      seekTo: (s: number) => {
+        currentTimeSec = s;
+        seekTo(s);
+      },
+      loadVideoById: vi.fn(),
+      cueVideoById: vi.fn(),
+      setVolume: vi.fn(),
+      mute: vi.fn(),
+      unMute: vi.fn(),
+      getCurrentTime: () => currentTimeSec,
+      getDuration: () => 200,
+      getPlayerState: () => currentState,
+      destroy,
+    };
+
+    const PlayerCtor = vi.fn(function (_el: HTMLElement | string, opts: { events?: typeof events }) {
+      events = opts.events ?? {};
+      queueMicrotask(() => events.onReady?.({ target: mockPlayer }));
+      return mockPlayer;
+    });
+
+    (window as unknown as { YT?: unknown }).YT = {
+      Player: PlayerCtor,
+      PlayerState: { UNSTARTED: -1, ENDED: 0, PLAYING: 1, PAUSED: 2, BUFFERING: 3, CUED: 5 },
+    };
+
+    try {
+      const { rerender } = render(
+        <YouTubeEmbedPlayer
+          videoId="jfKfPfyJRdk"
+          playbackSessionId="sess-1"
+          title="Lofi Sync Stream"
+          isPlaying={true}
+          expectedPositionMs={10_000}
+          disableImplicitSyncCallbacks
+          onPlaybackChange={onPlaybackChange}
+          volume={0.8}
+          muted={false}
+        />,
+      );
+
+      await waitFor(() => expect(playVideo).toHaveBeenCalledTimes(1));
+      seekTo.mockClear();
+
+      // Enter BUFFERING (3): buffering badge appears, and drifted expectedPositionMs must NOT trigger seekTo
+      await act(async () => {
+        currentState = 3;
+        events.onStateChange?.({ data: 3, target: mockPlayer });
+      });
+      expect(screen.getByText(/Buffering stream/i)).toBeInTheDocument();
+
+      rerender(
+        <YouTubeEmbedPlayer
+          videoId="jfKfPfyJRdk"
+          playbackSessionId="sess-1"
+          title="Lofi Sync Stream"
+          isPlaying={true}
+          expectedPositionMs={15_000}
+          disableImplicitSyncCallbacks
+          onPlaybackChange={onPlaybackChange}
+          volume={0.8}
+          muted={false}
+        />,
+      );
+      expect(seekTo).not.toHaveBeenCalled();
+      expect(playVideo).toHaveBeenCalledTimes(1);
+
+      // Exit BUFFERING -> PLAYING (1): clears buffering pill and never echoes onPlaybackChange back in room mode
+      await act(async () => {
+        currentState = 1;
+        events.onStateChange?.({ data: 1, target: mockPlayer });
+      });
+      expect(screen.queryByText(/Buffering stream/i)).not.toBeInTheDocument();
+      expect(onPlaybackChange).not.toHaveBeenCalled();
+    } finally {
+      delete (window as unknown as { YT?: unknown }).YT;
+    }
+  });
+
   it('renders YouTube IFrame player and YouTube search/queue integration inside Watch-Together room', async () => {
     useAuthStore.setState({
       initialized: true,
@@ -819,6 +920,98 @@ describe('SoundSync Frontend Application', () => {
         expect.any(Function),
       );
     } finally {
+      delete (window as unknown as { YT?: unknown }).YT;
+    }
+  });
+
+  it('keeps drift monitoring passive under 1500ms and recovers smoothly above threshold without recreating player', async () => {
+    const seekTo = vi.fn();
+    const playVideo = vi.fn();
+    let currentState = -1;
+    let currentTimeSec = 20;
+    const PlayerCtor = vi.fn(function (_el: HTMLElement | string, opts: { events?: { onReady?: (e: { target: unknown }) => void } }) {
+      const mockPlayer = {
+        playVideo: () => {
+          currentState = 1;
+          playVideo();
+        },
+        pauseVideo: vi.fn(),
+        seekTo: (s: number) => {
+          currentTimeSec = s;
+          seekTo(s);
+        },
+        loadVideoById: vi.fn(),
+        cueVideoById: vi.fn(),
+        setVolume: vi.fn(),
+        mute: vi.fn(),
+        unMute: vi.fn(),
+        getCurrentTime: () => currentTimeSec,
+        getDuration: () => 240,
+        getPlayerState: () => currentState,
+        destroy: vi.fn(),
+      };
+      queueMicrotask(() => opts.events?.onReady?.({ target: mockPlayer }));
+      return mockPlayer;
+    });
+
+    (window as unknown as { YT?: unknown }).YT = {
+      Player: PlayerCtor,
+      PlayerState: { UNSTARTED: -1, ENDED: 0, PLAYING: 1, PAUSED: 2, BUFFERING: 3, CUED: 5 },
+    };
+
+    let nowMs = 1_700_000_000_000;
+    const dateNowSpy = vi.spyOn(Date, 'now').mockImplementation(() => nowMs);
+
+    try {
+      const onDriftMeasure = vi.fn();
+      const { rerender } = render(
+        <YouTubeEmbedPlayer
+          videoId="jfKfPfyJRdk"
+          playbackSessionId="sess-2"
+          title="Threshold Check"
+          isPlaying={true}
+          expectedPositionMs={20_000}
+          disableImplicitSyncCallbacks
+          onDriftMeasure={onDriftMeasure}
+        />,
+      );
+
+      await waitFor(() => expect(PlayerCtor).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(playVideo).toHaveBeenCalledTimes(1));
+      seekTo.mockClear();
+      nowMs += 6500;
+
+      // 650ms drift (< 1500ms recovery threshold): monitor drift cleanly without interrupting buffer
+      rerender(
+        <YouTubeEmbedPlayer
+          videoId="jfKfPfyJRdk"
+          playbackSessionId="sess-2"
+          title="Threshold Check"
+          isPlaying={true}
+          expectedPositionMs={20_650}
+          disableImplicitSyncCallbacks
+          onDriftMeasure={onDriftMeasure}
+        />,
+      );
+      expect(onDriftMeasure).toHaveBeenCalledWith(-650);
+      expect(seekTo).not.toHaveBeenCalled();
+
+      // Sustained 2500ms drift (> 1500ms threshold) while PLAYING triggers a single bounded recovery seek
+      rerender(
+        <YouTubeEmbedPlayer
+          videoId="jfKfPfyJRdk"
+          playbackSessionId="sess-2"
+          title="Threshold Check"
+          isPlaying={true}
+          expectedPositionMs={22_500}
+          disableImplicitSyncCallbacks
+          onDriftMeasure={onDriftMeasure}
+        />,
+      );
+      expect(seekTo).toHaveBeenCalledTimes(1);
+      expect(PlayerCtor).toHaveBeenCalledTimes(1);
+    } finally {
+      dateNowSpy.mockRestore();
       delete (window as unknown as { YT?: unknown }).YT;
     }
   });
@@ -1100,5 +1293,58 @@ describe('SoundSync Frontend Application', () => {
       vi.useRealTimers();
       delete (window as unknown as { YT?: unknown }).YT;
     }
+  });
+
+  it('sets canonical SEO metadata on public routes and marks authenticated/private routes noindex', async () => {
+    const { unmount } = render(
+      <MemoryRouter initialEntries={['/']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(document.title).toBe('SoundSync — Social Music & Watch Together Platform');
+    expect(document.head.querySelector('meta[name="robots"]')?.getAttribute('content')).toBe('index, follow');
+    expect(document.head.querySelector('link[rel="canonical"]')?.getAttribute('href')).toBe(
+      'https://soundsync-rooms.onrender.com/',
+    );
+    unmount();
+
+    const legal = render(
+      <MemoryRouter initialEntries={['/legal/privacy']}>
+        <App />
+      </MemoryRouter>,
+    );
+    expect(document.title).toBe('Privacy Policy — SoundSync');
+    expect(document.head.querySelector('meta[name="robots"]')?.getAttribute('content')).toBe('index, follow');
+    expect(document.head.querySelector('link[rel="canonical"]')?.getAttribute('href')).toBe(
+      'https://soundsync-rooms.onrender.com/legal/privacy',
+    );
+    legal.unmount();
+
+    useAuthStore.setState({
+      initialized: true,
+      accessToken: 'fake-access-token',
+      user: {
+        id: 'u-seo',
+        email: 'seo@example.test',
+        username: 'seo_user',
+        globalRole: 'USER',
+        emailVerified: true,
+        mfaEnabled: false,
+        displayName: 'SEO User',
+        avatarUrl: null,
+      },
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify({ trendingTracks: [], playlists: [] }), { status: 200 })),
+    );
+
+    render(
+      <MemoryRouter initialEntries={['/rooms/private-room-1']}>
+        <App />
+      </MemoryRouter>,
+    );
+    expect(document.head.querySelector('meta[name="robots"]')?.getAttribute('content')).toBe('noindex, nofollow');
   });
 });

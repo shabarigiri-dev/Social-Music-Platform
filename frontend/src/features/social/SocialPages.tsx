@@ -131,7 +131,7 @@ export function ProfileViewPage() {
         <div className="flex items-center gap-4">
           <div className="ss-avatar h-20 w-20 shrink-0 text-2xl">
             {profile.avatarUrl ? (
-              <img src={resolveBackendAssetUrl(profile.avatarUrl) ?? ''} alt={profile.displayName} className="h-full w-full object-cover" />
+              <img src={resolveBackendAssetUrl(profile.avatarUrl) ?? ''} alt={profile.displayName} decoding="async" className="h-full w-full object-cover" />
             ) : (
               profile.displayName[0]?.toUpperCase()
             )}
@@ -762,7 +762,7 @@ export function FriendsPage() {
                   <Link to={`/profile/${f.username}`} className="flex min-w-0 items-center gap-2.5">
                     <div className="ss-avatar h-9 w-9 shrink-0 text-xs">
                       {f.avatarUrl ? (
-                        <img src={resolveBackendAssetUrl(f.avatarUrl) ?? ''} alt={f.displayName} className="h-full w-full object-cover" />
+                        <img src={resolveBackendAssetUrl(f.avatarUrl) ?? ''} alt={f.displayName} loading="lazy" decoding="async" className="h-full w-full object-cover" />
                       ) : (
                         f.displayName[0]?.toUpperCase()
                       )}

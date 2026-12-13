@@ -1,0 +1,24 @@
+User-agent: *
+Allow: /
+Allow: /legal/
+Disallow: /api/
+Disallow: /realtime/
+Disallow: /uploads/
+Disallow: /dashboard
+Disallow: /discover
+Disallow: /search
+Disallow: /artists/
+Disallow: /tracks/
+Disallow: /player
+Disallow: /playlists
+Disallow: /rooms
+Disallow: /profile
+Disallow: /friends
+Disallow: /users
+Disallow: /notifications
+Disallow: /settings
+Disallow: /moderation
+Disallow: /verify-email
+Disallow: /error
+
+Sitemap: https://soundsync-rooms.onrender.com/sitemap.xml

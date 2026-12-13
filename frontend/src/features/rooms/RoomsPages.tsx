@@ -10,6 +10,7 @@ import {
   Flag,
   Link2,
   ListPlus,
+  Loader2,
   Lock,
   LogOut,
   MessageSquare,
@@ -35,7 +36,7 @@ import { useAuthStore } from '../../core/store/useAuthStore';
 import { usePlayerStore, type MediaTrack } from '../../core/store/usePlayerStore';
 import { socketManager, type SyncTelemetry } from '../../core/realtime/socketClient';
 import { EmptyState, ErrorBanner, InlineProgress, LoadingSkeleton } from '../../shared/components/UIPrimitives';
-import { YouTubeEmbedPlayer } from '../../shared/components/YouTubeEmbedPlayer';
+import { YouTubeEmbedPlayer, warmYouTubeIframeApi } from '../../shared/components/YouTubeEmbedPlayer';
 
 interface RoomParticipant {
   id: string;
@@ -58,6 +59,7 @@ interface PlaybackStatePayload {
   roomId: string;
   epoch: number;
   sequenceId: number;
+  playbackSessionId?: string;
   mediaRef: MediaTrack | null;
   status: 'PLAYING' | 'PAUSED' | 'ENDED';
   basePositionMs: number;
@@ -67,6 +69,7 @@ interface PlaybackStatePayload {
   playbackRate: number;
   expectedPositionMs?: number;
   lastAction?: string;
+  originSocketId?: string;
 }
 
 function computeAuthoritativeExpectedMs(state: PlaybackStatePayload, nowMs: number): number {
@@ -118,6 +121,44 @@ function formatMs(ms: number): string {
   const sec = Math.max(0, Math.floor(ms / 1000));
   return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
 }
+
+const RoomStageTimeLabel = React.memo(function RoomStageTimeLabel({
+  artistName,
+  fallbackDurationMs,
+}: {
+  artistName: string;
+  fallbackDurationMs: number;
+}) {
+  const positionMs = usePlayerStore((s) => s.positionMs);
+  const storeDurationMs = usePlayerStore((s) => s.durationMs);
+  return (
+    <p className="text-xs text-[var(--color-muted)]">
+      {artistName} • {formatMs(positionMs)} / {formatMs(fallbackDurationMs || storeDurationMs)}
+    </p>
+  );
+});
+
+const RoomSeekControl = React.memo(function RoomSeekControl({
+  durationMs,
+  onSeek,
+}: {
+  durationMs: number;
+  onSeek: (positionMs: number) => void;
+}) {
+  const positionMs = usePlayerStore((s) => s.positionMs);
+  if (durationMs <= 0) return null;
+  return (
+    <input
+      type="range"
+      aria-label="Sync seek position"
+      min={0}
+      max={durationMs}
+      value={Math.min(positionMs, durationMs)}
+      onChange={(e) => onSeek(Number(e.target.value))}
+      className="ss-range w-28 sm:w-36"
+    />
+  );
+});
 
 export function CreateRoomPage() {
   const [searchParams] = useSearchParams();
@@ -459,7 +500,15 @@ export function ListeningRoomPage() {
   const accessToken = useAuthStore((s) => s.accessToken);
   const pushToast = useAuthStore((s) => s.pushToast);
 
-  const player = usePlayerStore();
+  const roomSyncStatus = usePlayerStore((s) => s.roomSyncStatus);
+  const playerVolume = usePlayerStore((s) => s.volume);
+  const playerMuted = usePlayerStore((s) => s.muted);
+  const playerAutoplayBlocked = usePlayerStore((s) => s.autoplayBlocked);
+  const stopPlayer = usePlayerStore((s) => s.stop);
+  const setRoomSync = usePlayerStore((s) => s.setRoomSync);
+  const setPlayerProgress = usePlayerStore((s) => s.setProgress);
+  const setPlayerAutoplayBlocked = usePlayerStore((s) => s.setAutoplayBlocked);
+
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const lastAppliedSyncRef = useRef<{ epoch: number; sequenceId: number } | null>(null);
   const hasJoinedOnceRef = useRef(false);
@@ -467,6 +516,10 @@ export function ListeningRoomPage() {
   const hasDisconnectedRef = useRef(false);
   const scheduledPlaybackTimerRef = useRef<number | null>(null);
   const playbackRef = useRef<PlaybackStatePayload | null>(null);
+  const lastDriftSeekAtRef = useRef<number>(0);
+  const htmlVideoSessionKeyRef = useRef<string>('');
+  const vimeoTimeoutRef = useRef<number | null>(null);
+  const videoStallTimerRef = useRef<number | null>(null);
 
   const [room, setRoom] = useState<RoomDetails | null>(null);
   const [roomRole, setRoomRole] = useState<'HOST' | 'CO_HOST' | 'LISTENER'>('LISTENER');
@@ -493,7 +546,9 @@ export function ListeningRoomPage() {
   const [ytSearchLoading, setYtSearchLoading] = useState(false);
   const [ytSearchError, setYtSearchError] = useState<string | null>(null);
   const [ytMode, setYtMode] = useState<'live' | 'mock' | null>(null);
-  const [roomExpectedPosMs, setRoomExpectedPosMs] = useState(0);
+  const [ytExplicitSeekMs, setYtExplicitSeekMs] = useState<number | null>(null);
+  const [videoBufferingKey, setVideoBufferingKey] = useState<string | null>(null);
+  const [loadedVimeoKey, setLoadedVimeoKey] = useState<string | null>(null);
   const [showSettingsPanel, setShowSettingsPanel] = useState(false);
 
   const [passcodePrompt, setPasscodePrompt] = useState(searchParams.get('passcode') ?? '');
@@ -578,27 +633,30 @@ export function ListeningRoomPage() {
           : computeAuthoritativeExpectedMs(state, estNow);
 
       if (track.mediaType === 'VIDEO') {
-        player.setRoomSync(roomId, 'SYNCED');
+        setRoomSync(roomId, 'SYNCED');
         if (track.provider === 'YOUTUBE') {
-          setRoomExpectedPosMs(expectedMs);
-          player.setProgress(expectedMs, track.durationMs);
+          setPlayerProgress(expectedMs, track.durationMs);
+          if (state.lastAction === 'SEEK') {
+            setYtExplicitSeekMs(expectedMs);
+            window.setTimeout(() => setYtExplicitSeekMs(null), 60);
+          }
           return;
         }
         const el = videoRef.current;
         if (el) {
           el.playbackRate = 1.0;
-          if (Math.abs(el.currentTime * 1000 - expectedMs) > 400) {
+          if (state.lastAction === 'SEEK' || Math.abs(el.currentTime * 1000 - expectedMs) > 750) {
             el.currentTime = expectedMs / 1000;
           }
           if (state.status === 'PLAYING') {
-            if (leadWaitMs > 20) {
+            if (leadWaitMs > 25 && el.paused) {
               scheduledPlaybackTimerRef.current = window.setTimeout(() => {
-                void el.play().catch(() => player.setAutoplayBlocked(true));
+                void el.play().then(() => setPlayerAutoplayBlocked(false)).catch(() => setPlayerAutoplayBlocked(true));
               }, leadWaitMs);
-            } else {
-              void el.play().catch(() => player.setAutoplayBlocked(true));
+            } else if (el.paused) {
+              void el.play().then(() => setPlayerAutoplayBlocked(false)).catch(() => setPlayerAutoplayBlocked(true));
             }
-          } else {
+          } else if (!el.paused) {
             el.pause();
           }
         }
@@ -606,15 +664,19 @@ export function ListeningRoomPage() {
       }
 
       const store = usePlayerStore.getState();
+      const sameSession =
+        store.currentTrack?.id === track.id &&
+        store.activeRoomId === roomId &&
+        prevSync?.epoch === state.epoch;
       if (store.currentTrack?.id !== track.id) {
         store.playTrack(track);
       }
       store.setRoomSync(roomId, 'SYNCED');
       store.setPlaybackRate(1.0);
-      if (Math.abs(store.positionMs - expectedMs) > 400) {
+      if (state.lastAction === 'SEEK' || Math.abs(store.positionMs - expectedMs) > 750) {
         store.requestSeek(expectedMs);
       }
-      if (state.status === 'PLAYING' && leadWaitMs > 20) {
+      if (state.status === 'PLAYING' && leadWaitMs > 25 && !(sameSession && store.isPlaying)) {
         store.setIsPlaying(false);
         scheduledPlaybackTimerRef.current = window.setTimeout(() => {
           usePlayerStore.getState().setIsPlaying(true);
@@ -623,7 +685,7 @@ export function ListeningRoomPage() {
         store.setIsPlaying(state.status === 'PLAYING');
       }
     },
-    [player, roomId, requestAuthoritativeResync],
+    [roomId, requestAuthoritativeResync, setPlayerAutoplayBlocked, setPlayerProgress, setRoomSync],
   );
 
   const performJoin = useCallback(
@@ -635,12 +697,22 @@ export function ListeningRoomPage() {
         setError('Authentication session required for live room connection.');
         return;
       }
+      if (!socket.connected) {
+        if (!hasJoinedOnceRef.current) {
+          setJoinStatus('CONNECTING');
+        }
+        return;
+      }
 
       joinInFlightRef.current = true;
       if (!hasJoinedOnceRef.current) {
         setJoinStatus('CONNECTING');
       }
       setError(null);
+      const ackTimeout = window.setTimeout(() => {
+        joinInFlightRef.current = false;
+      }, 8000);
+
       socket.emit(
         'room:join',
         { roomId, inviteCode: inviteCodeParam, passcode: pass || undefined },
@@ -654,6 +726,7 @@ export function ListeningRoomPage() {
             recentChatWindow?: ChatMessageItem[];
           };
         }) => {
+          window.clearTimeout(ackTimeout);
           joinInFlightRef.current = false;
           if (!ack?.ok || !ack.data) {
             setJoinStatus('ERROR');
@@ -721,47 +794,135 @@ export function ListeningRoomPage() {
     return () => window.clearTimeout(timer);
   }, [ytSearchQuery]);
 
-  // Subscribe to NTP clock calibration telemetry cleanly
+  // Subscribe to NTP clock calibration telemetry + instant online/visibility room resync
   useEffect(() => socketManager.subscribeTelemetry(setSyncTelemetry), []);
+  useEffect(() => {
+    return socketManager.subscribeRecovery(() => {
+      if (hasJoinedOnceRef.current) {
+        requestAuthoritativeResync();
+      }
+    });
+  }, [requestAuthoritativeResync]);
 
-  // Precision room playback drift measurement, gradual rate correction & bounded seek loop (750ms cadence)
+  // Pre-warm YouTube IFrame API as soon as a Watch-Together / Mixed / YouTube room opens
+  useEffect(() => {
+    if (!room) return;
+    const hasYtItem =
+      room.mode !== 'MUSIC' ||
+      playback?.mediaRef?.provider === 'YOUTUBE' ||
+      room.queueItems.some((q) => q.mediaRef.provider === 'YOUTUBE');
+    if (hasYtItem) {
+      warmYouTubeIframeApi();
+    }
+  }, [room, playback?.mediaRef?.provider]);
+
+  // Ensure freshly mounted native HTML5 <video> syncs & auto-starts reliably after React commit
+  useEffect(() => {
+    const media = playback?.mediaRef;
+    if (joinStatus !== 'ACTIVE' || !media || media.mediaType !== 'VIDEO') {
+      htmlVideoSessionKeyRef.current = '';
+      return;
+    }
+    if (media.provider === 'YOUTUBE' || media.provider === 'VIMEO') {
+      htmlVideoSessionKeyRef.current = '';
+      return;
+    }
+    const el = videoRef.current;
+    if (!el) return;
+
+    const sessionKey = `${media.id}:${playback?.playbackSessionId ?? playback?.epoch ?? 0}:${playback?.status ?? 'PAUSED'}`;
+    const isNewMountOrSession = htmlVideoSessionKeyRef.current !== sessionKey;
+    htmlVideoSessionKeyRef.current = sessionKey;
+
+    if (playback?.status === 'PLAYING') {
+      const estNow = socketManager.getEstimatedServerNow();
+      const expectedMs = computeAuthoritativeExpectedMs(playback, estNow);
+      if (isNewMountOrSession && Math.abs(el.currentTime * 1000 - expectedMs) > 450 && el.readyState >= 1) {
+        el.currentTime = expectedMs / 1000;
+      }
+      if (el.paused) {
+        void el
+          .play()
+          .then(() => setPlayerAutoplayBlocked(false))
+          .catch(() => setPlayerAutoplayBlocked(true));
+      }
+    } else if (!el.paused) {
+      el.pause();
+    }
+  }, [
+    joinStatus,
+    playback,
+    setPlayerAutoplayBlocked,
+  ]);
+
+  // Timeout guard so Vimeo loading overlay never remains stuck on slow third-party embeds
+  const activeVimeoSrc =
+    playback?.mediaRef?.mediaType === 'VIDEO' && playback.mediaRef.provider === 'VIMEO'
+      ? playback.mediaRef.streamUrl ?? null
+      : null;
+  useEffect(() => {
+    if (vimeoTimeoutRef.current !== null) {
+      window.clearTimeout(vimeoTimeoutRef.current);
+      vimeoTimeoutRef.current = null;
+    }
+    if (!activeVimeoSrc) return;
+    vimeoTimeoutRef.current = window.setTimeout(() => {
+      setLoadedVimeoKey(activeVimeoSrc);
+    }, 8000);
+    return () => {
+      if (vimeoTimeoutRef.current !== null) {
+        window.clearTimeout(vimeoTimeoutRef.current);
+        vimeoTimeoutRef.current = null;
+      }
+    };
+  }, [activeVimeoSrc]);
+
+  // Precision HTML5 <audio> and <video> drift measurement & bounded recovery (750ms cadence, never during buffering)
   useEffect(() => {
     if (joinStatus !== 'ACTIVE' || !playback || playback.status !== 'PLAYING' || !playback.mediaRef) {
       return;
     }
     const track = playback.mediaRef;
-    if (track.provider === 'VIMEO') {
+    // YouTube manages its own 1000ms ref-backed drift loop without triggering ListeningRoomPage renders
+    if (track.provider === 'VIMEO' || track.provider === 'YOUTUBE') {
       return;
     }
     const timer = window.setInterval(() => {
       const expectedMs = computeAuthoritativeExpectedMs(playback, socketManager.getEstimatedServerNow());
-      if (track.provider === 'YOUTUBE') {
-        setRoomExpectedPosMs(expectedMs);
-        return;
-      }
+      const now = Date.now();
       if (track.mediaType === 'VIDEO') {
         const el = videoRef.current;
-        if (!el) return;
+        if (!el || el.paused || el.seeking || el.readyState < 3) {
+          return;
+        }
         const driftMs = el.currentTime * 1000 - expectedMs;
-        setMeasuredDriftMs(Math.round(Math.abs(driftMs)));
-        if (Math.abs(driftMs) > 450) {
+        const absDrift = Math.round(Math.abs(driftMs));
+        setMeasuredDriftMs(absDrift);
+        if (absDrift > 1500 && now - lastDriftSeekAtRef.current >= 4000) {
+          lastDriftSeekAtRef.current = now;
           el.playbackRate = 1.0;
           el.currentTime = expectedMs / 1000;
-        } else if (Math.abs(driftMs) > 80) {
-          // Gradual playback-rate catch-up avoids audible seek skips
-          el.playbackRate = driftMs < 0 ? 1.03 : 0.97;
+        } else if (absDrift > 750) {
+          el.playbackRate = driftMs < 0 ? 1.04 : 0.96;
+        } else if (absDrift > 350) {
+          el.playbackRate = driftMs < 0 ? 1.02 : 0.98;
         } else if (el.playbackRate !== 1.0) {
           el.playbackRate = 1.0;
         }
       } else {
         const store = usePlayerStore.getState();
+        if (!store.isPlaying) return;
         const driftMs = store.positionMs - expectedMs;
-        setMeasuredDriftMs(Math.round(Math.abs(driftMs)));
-        if (Math.abs(driftMs) > 450) {
+        const absDrift = Math.round(Math.abs(driftMs));
+        setMeasuredDriftMs(absDrift);
+        if (absDrift > 1500 && now - lastDriftSeekAtRef.current >= 4000) {
+          lastDriftSeekAtRef.current = now;
           store.setPlaybackRate(1.0);
           store.requestSeek(expectedMs);
-        } else if (Math.abs(driftMs) > 80) {
-          store.setPlaybackRate(driftMs < 0 ? 1.03 : 0.97);
+        } else if (absDrift > 750) {
+          store.setPlaybackRate(driftMs < 0 ? 1.04 : 0.96);
+        } else if (absDrift > 350) {
+          store.setPlaybackRate(driftMs < 0 ? 1.02 : 0.98);
         } else if (store.playbackRate !== 1.0) {
           store.setPlaybackRate(1.0);
         }
@@ -833,7 +994,7 @@ export function ListeningRoomPage() {
     };
     const onRoomClosed = (payload: { roomId: string; reason: string }) => {
       if (payload.roomId !== roomId) return;
-      player.stop();
+      stopPlayer();
       pushToast('info', `Room closed (${payload.reason})`);
       navigate('/dashboard');
     };
@@ -847,7 +1008,7 @@ export function ListeningRoomPage() {
     };
     const onSocketDisconnect = () => {
       hasDisconnectedRef.current = true;
-      player.setRoomSync(roomId, 'RESYNCING');
+      setRoomSync(roomId, 'RESYNCING');
     };
     const onSocketReconnect = () => {
       if (!hasJoinedOnceRef.current) {
@@ -897,21 +1058,64 @@ export function ListeningRoomPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [roomId, accessToken]);
 
-  const sendSyncCommand = (
-    action: 'PLAY' | 'PAUSE' | 'SEEK' | 'LOAD_ITEM' | 'NEXT',
-    extra?: { positionMs?: number; mediaRefId?: string; queueItemId?: string },
-  ) => {
-    const socket = socketManager.getSocket();
-    if (!socket) return;
-    const commandId = `cmd-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
-    socket.emit(
-      'sync:command',
-      { roomId, action, commandId, leadMs: 160, ...extra },
-      (ack: { ok: boolean; message?: string }) => {
-        if (!ack?.ok) pushToast('error', ack?.message ?? 'Playback action rejected');
-      },
-    );
-  };
+  const sendSyncCommand = useCallback(
+    (
+      action: 'PLAY' | 'PAUSE' | 'SEEK' | 'LOAD_ITEM' | 'NEXT',
+      extra?: { positionMs?: number; mediaRefId?: string; queueItemId?: string },
+    ) => {
+      const socket = socketManager.getSocket();
+      if (!socket) return;
+      const commandId = `cmd-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+      socket.emit(
+        'sync:command',
+        { roomId, action, commandId, leadMs: 220, ...extra },
+        (ack: { ok: boolean; message?: string }) => {
+          if (!ack?.ok) pushToast('error', ack?.message ?? 'Playback action rejected');
+        },
+      );
+    },
+    [roomId, pushToast],
+  );
+
+  const getExpectedVideoPosMs = useCallback(() => {
+    const st = playbackRef.current;
+    return st ? computeAuthoritativeExpectedMs(st, socketManager.getEstimatedServerNow()) : 0;
+  }, []);
+
+  const getServerNowStable = useCallback(() => socketManager.getEstimatedServerNow(), []);
+
+  const handleYtProgress = useCallback(
+    (posMs: number, durMs: number) => {
+      const fallbackDur = playbackRef.current?.mediaRef?.durationMs ?? 0;
+      setPlayerProgress(posMs, durMs || fallbackDur);
+    },
+    [setPlayerProgress],
+  );
+
+  const handleYtDriftMeasure = useCallback((drift: number) => {
+    setMeasuredDriftMs(Math.abs(drift));
+  }, []);
+
+  const handleYtAutoplayBlocked = useCallback(() => {
+    setPlayerAutoplayBlocked(true);
+  }, [setPlayerAutoplayBlocked]);
+
+  const handleYtError = useCallback((msg: string) => {
+    pushToast('error', msg);
+  }, [pushToast]);
+
+  const handleYtEnded = useCallback(() => {
+    if (isHostOrCohost) {
+      sendSyncCommand('NEXT');
+    }
+  }, [isHostOrCohost, sendSyncCommand]);
+
+  const handleSliderSeek = useCallback(
+    (positionMs: number) => {
+      sendSyncCommand('SEEK', { positionMs });
+    },
+    [sendSyncCommand],
+  );
 
   const addQueueTrack = (mediaRefId: string) => {
     const socket = socketManager.getSocket();
@@ -961,7 +1165,7 @@ export function ListeningRoomPage() {
 
   const handleLeave = () => {
     socketManager.getSocket()?.emit('room:leave', { roomId }, () => {
-      player.stop();
+      stopPlayer();
       navigate('/dashboard');
     });
   };
@@ -969,7 +1173,7 @@ export function ListeningRoomPage() {
   const handleCloseRoom = async () => {
     try {
       await apiRequest(`/rooms/${roomId}`, { method: 'DELETE' });
-      player.stop();
+      stopPlayer();
       navigate('/dashboard');
     } catch (err) {
       pushToast('error', err instanceof ApiError ? err.message : 'Could not close room.');
@@ -1054,7 +1258,7 @@ export function ListeningRoomPage() {
               </span>
               <span className="ss-badge ss-badge-accent">Role: {roomRole}</span>
               <span className="ss-badge ss-badge-sync">
-                {player.roomSyncStatus === 'RESYNCING'
+                {roomSyncStatus === 'RESYNCING'
                   ? 'RESYNCING...'
                   : `SYNCED ±${measuredDriftMs}ms • RTT ${syncTelemetry.rttMs}ms`}
               </span>
@@ -1201,53 +1405,122 @@ export function ListeningRoomPage() {
                   <YouTubeEmbedPlayer
                     videoId={activeMedia.externalId}
                     title={activeMedia.title}
+                    playbackSessionId={playback?.playbackSessionId ?? null}
                     externalUrl={activeMedia.externalUrl}
                     isPlaying={playback?.status === 'PLAYING'}
-                    expectedPositionMs={roomExpectedPosMs}
+                    seekPositionMs={ytExplicitSeekMs}
+                    getExpectedPositionMs={getExpectedVideoPosMs}
                     scheduledAtServerMs={playback?.scheduledAtServerMs ?? null}
-                    getEstimatedServerNow={() => socketManager.getEstimatedServerNow()}
-                    volume={player.volume}
-                    muted={player.muted}
-                    onProgress={(posMs, durMs) => player.setProgress(posMs, durMs || activeMedia.durationMs)}
-                    onDriftMeasure={(drift) => setMeasuredDriftMs(Math.abs(drift))}
-                    onPlaybackChange={(playing, posMs) => {
-                      if (isHostOrCohost) {
-                        sendSyncCommand(playing ? 'PLAY' : 'PAUSE', { positionMs: posMs });
-                      }
-                    }}
-                    onAutoplayBlocked={() => player.setAutoplayBlocked(true)}
-                    onError={(msg) => pushToast('error', msg)}
-                    onEnded={() => {
-                      if (isHostOrCohost) {
-                        sendSyncCommand('NEXT');
-                      }
-                    }}
+                    getEstimatedServerNow={getServerNowStable}
+                    volume={playerVolume}
+                    muted={playerMuted}
+                    disableImplicitSyncCallbacks
+                    onProgress={handleYtProgress}
+                    onDriftMeasure={handleYtDriftMeasure}
+                    onAutoplayBlocked={handleYtAutoplayBlocked}
+                    onError={handleYtError}
+                    onEnded={handleYtEnded}
                   />
                 ) : activeMedia.provider === 'VIMEO' ? (
                   <div className="space-y-2">
-                    <div className="overflow-hidden rounded-2xl bg-black">
+                    <div className="relative overflow-hidden rounded-2xl bg-black">
                       <iframe
                         src={activeMedia.streamUrl}
                         title={activeMedia.title}
                         className="aspect-video w-full"
                         allow="autoplay; encrypted-media; picture-in-picture"
                         allowFullScreen
+                        onLoad={() => setLoadedVimeoKey(activeMedia.streamUrl ?? null)}
                       />
+                      {loadedVimeoKey !== activeMedia.streamUrl && (
+                        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 bg-[rgba(8,11,24,0.85)] text-xs text-[var(--color-muted)]">
+                          <Loader2 className="h-6 w-6 animate-spin text-[var(--color-secondary)]" />
+                          <span>Loading Vimeo player...</span>
+                        </div>
+                      )}
                     </div>
                     <p className="text-[11px] text-amber-300">
                       Official {activeMedia.provider} embed player (AD-004b policy compliant; use provider controls).
                     </p>
                   </div>
                 ) : (
-                  <div className="overflow-hidden rounded-2xl bg-black">
+                  <div className="relative overflow-hidden rounded-2xl bg-black">
                     <video
                       ref={videoRef}
                       src={activeMedia.streamUrl}
+                      preload="auto"
+                      playsInline
                       controls={isHostOrCohost}
-                      muted={player.muted}
+                      muted={playerMuted}
                       className="aspect-video w-full"
+                      onLoadedMetadata={(e) => {
+                        if (!playback || playback.status !== 'PLAYING') return;
+                        const expectedMs = computeAuthoritativeExpectedMs(playback, socketManager.getEstimatedServerNow());
+                        if (Math.abs(e.currentTarget.currentTime * 1000 - expectedMs) > 450) {
+                          e.currentTarget.currentTime = expectedMs / 1000;
+                        }
+                        if (e.currentTarget.paused) {
+                          void e.currentTarget
+                            .play()
+                            .then(() => setPlayerAutoplayBlocked(false))
+                            .catch(() => setPlayerAutoplayBlocked(true));
+                        }
+                      }}
+                      onWaiting={() => {
+                        if (playback?.status === 'PLAYING') {
+                          setVideoBufferingKey(activeMedia.id);
+                          if (videoStallTimerRef.current !== null) window.clearTimeout(videoStallTimerRef.current);
+                          videoStallTimerRef.current = window.setTimeout(() => setVideoBufferingKey(null), 10_000);
+                        }
+                      }}
+                      onStalled={() => {
+                        if (playback?.status === 'PLAYING') setVideoBufferingKey(activeMedia.id);
+                      }}
+                      onCanPlay={() => {
+                        if (videoStallTimerRef.current !== null) {
+                          window.clearTimeout(videoStallTimerRef.current);
+                          videoStallTimerRef.current = null;
+                        }
+                        setVideoBufferingKey(null);
+                      }}
+                      onPlaying={() => {
+                        if (videoStallTimerRef.current !== null) {
+                          window.clearTimeout(videoStallTimerRef.current);
+                          videoStallTimerRef.current = null;
+                        }
+                        setVideoBufferingKey(null);
+                        setPlayerAutoplayBlocked(false);
+                      }}
+                      onTimeUpdate={(e) => {
+                        const el = e.currentTarget;
+                        setPlayerProgress(Math.floor(el.currentTime * 1000), Math.floor((el.duration || 0) * 1000) || activeMedia.durationMs);
+                      }}
                       onEnded={() => isHostOrCohost && sendSyncCommand('NEXT')}
                     />
+                    {videoBufferingKey === activeMedia.id && playback?.status === 'PLAYING' && (
+                      <div
+                        role="status"
+                        aria-live="polite"
+                        className="pointer-events-none absolute bottom-3 right-3 inline-flex items-center gap-1.5 rounded-full border border-[rgba(139,92,246,0.35)] bg-[rgba(8,11,24,0.86)] px-3 py-1 text-[11px] font-medium text-[#F8FAFC] backdrop-blur-xs"
+                      >
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--color-secondary)]" />
+                        <span>Buffering video...</span>
+                      </div>
+                    )}
+                    {playerAutoplayBlocked && playback?.status === 'PLAYING' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const el = videoRef.current;
+                          if (el) {
+                            void el.play().then(() => setPlayerAutoplayBlocked(false)).catch(() => undefined);
+                          }
+                        }}
+                        className="ss-btn absolute bottom-3 left-3 bg-[rgba(245,158,11,0.9)] px-3 py-1.5 text-xs font-semibold text-[#080B18]"
+                      >
+                        <Play className="h-3.5 w-3.5" /> Browser paused autoplay — Click to Play
+                      </button>
+                    )}
                   </div>
                 )
               )}
@@ -1268,23 +1541,13 @@ export function ListeningRoomPage() {
                       {playback?.status} • {activeMedia.provider}
                     </span>
                     <h2 className="mt-1 text-lg font-bold">{activeMedia.title}</h2>
-                    <p className="text-xs text-[var(--color-muted)]">
-                      {activeMedia.artistName} • {formatMs(player.positionMs)} / {formatMs(activeMedia.durationMs)}
-                    </p>
+                    <RoomStageTimeLabel artistName={activeMedia.artistName} fallbackDurationMs={activeMedia.durationMs} />
                   </div>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  {isHostOrCohost && activeMedia.durationMs > 0 && (
-                    <input
-                      type="range"
-                      aria-label="Sync seek position"
-                      min={0}
-                      max={activeMedia.durationMs}
-                      value={Math.min(player.positionMs, activeMedia.durationMs)}
-                      onChange={(e) => sendSyncCommand('SEEK', { positionMs: Number(e.target.value) })}
-                      className="ss-range w-28 sm:w-36"
-                    />
+                  {isHostOrCohost && (
+                    <RoomSeekControl durationMs={activeMedia.durationMs} onSeek={handleSliderSeek} />
                   )}
                   <button
                     type="button"
@@ -1405,6 +1668,8 @@ export function ListeningRoomPage() {
                         <img
                           src={track.artworkUrl}
                           alt={track.title}
+                          loading="lazy"
+                          decoding="async"
                           className="h-10 w-14 shrink-0 rounded object-cover"
                         />
                       )}

@@ -326,6 +326,7 @@ export function createRealtimeGateway(
     socket.on('sync:command', async (raw, ack) => {
       try {
         const cmd = syncCommandSchema.parse(raw);
+        const beforeState = await deps.roomsService.getPlaybackState(cmd.roomId);
         const state = await deps.roomsService.applyPlaybackCommand(cmd.roomId, userId, {
           action: cmd.action,
           positionMs: cmd.positionMs,
@@ -340,10 +341,15 @@ export function createRealtimeGateway(
           ...state,
           expectedPositionMs: deps.roomsService.computeExpectedPositionMs(state),
           serverNowMs,
+          originSocketId: socket.id,
         };
-        ns.to(`room:${cmd.roomId}`).emit('sync:state', enriched);
-        if (cmd.action === 'NEXT' || cmd.action === 'LOAD_ITEM') {
-          await broadcastRoomUpdated(cmd.roomId);
+        const stateChanged =
+          state.epoch !== beforeState.epoch || state.sequenceId !== beforeState.sequenceId;
+        if (stateChanged) {
+          ns.to(`room:${cmd.roomId}`).emit('sync:state', enriched);
+          if (cmd.action === 'NEXT' || cmd.action === 'LOAD_ITEM') {
+            await broadcastRoomUpdated(cmd.roomId);
+          }
         }
         replyAck(ack, { ok: true, data: enriched });
       } catch (err) {

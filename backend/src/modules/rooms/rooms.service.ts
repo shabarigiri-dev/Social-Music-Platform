@@ -16,6 +16,7 @@ export interface AuthoritativePlaybackState {
   roomId: string;
   epoch: number;
   sequenceId: number;
+  playbackSessionId: string;
   mediaRef: {
     id: string;
     provider: 'JAMENDO' | 'SPOTIFY' | 'YOUTUBE' | 'VIMEO' | 'SAMPLE_CC';
@@ -36,10 +37,11 @@ export interface AuthoritativePlaybackState {
   playbackRate: number;
   lastAction?: 'PLAY' | 'PAUSE' | 'SEEK' | 'LOAD_ITEM' | 'NEXT';
   lastCommandId?: string | null;
+  lastUpdatedBy?: string | null;
 }
 
 const SYNC_PERMITTED_PROVIDERS = new Set(['SAMPLE_CC', 'JAMENDO', 'YOUTUBE']);
-const DEFAULT_SYNC_LEAD_MS = 160;
+const DEFAULT_SYNC_LEAD_MS = 220;
 const MAX_SYNC_LEAD_MS = 1000;
 
 export class RoomsService {
@@ -68,13 +70,17 @@ export class RoomsService {
   public async getPlaybackState(roomId: string): Promise<AuthoritativePlaybackState> {
     const raw = await this.ephemeralStore.get(this.playbackKey(roomId));
     if (raw) {
-      return JSON.parse(raw) as AuthoritativePlaybackState;
+      const parsed = JSON.parse(raw) as AuthoritativePlaybackState;
+      return parsed.playbackSessionId
+        ? parsed
+        : { ...parsed, playbackSessionId: crypto.randomUUID() };
     }
     const now = Date.now();
     const initial: AuthoritativePlaybackState = {
       roomId,
       epoch: 1,
       sequenceId: 0,
+      playbackSessionId: crypto.randomUUID(),
       mediaRef: null,
       status: 'PAUSED',
       basePositionMs: 0,
@@ -82,6 +88,7 @@ export class RoomsService {
       scheduledAtServerMs: now,
       playbackRate: 1.0,
       lastCommandId: null,
+      lastUpdatedBy: null,
     };
     await this.ephemeralStore.set(this.playbackKey(roomId), JSON.stringify(initial));
     return initial;
@@ -615,6 +622,7 @@ export class RoomsService {
             ...current,
             epoch: current.epoch + 1,
             sequenceId: current.sequenceId + 1,
+            playbackSessionId: crypto.randomUUID(),
             mediaRef: null,
             status: 'ENDED',
             basePositionMs: 0,
@@ -622,6 +630,7 @@ export class RoomsService {
             scheduledAtServerMs: now,
             lastAction: command.action,
             lastCommandId: command.commandId ?? null,
+            lastUpdatedBy: actorId,
           };
           return persistAndReturn(ended);
         }
@@ -673,6 +682,7 @@ export class RoomsService {
         roomId,
         epoch: current.epoch + 1,
         sequenceId: current.sequenceId + 1,
+        playbackSessionId: crypto.randomUUID(),
         mediaRef: nextMedia,
         status: nextMedia ? 'PLAYING' : 'PAUSED',
         basePositionMs: 0,
@@ -681,6 +691,7 @@ export class RoomsService {
         playbackRate: 1.0,
         lastAction: command.action,
         lastCommandId: command.commandId ?? null,
+        lastUpdatedBy: actorId,
       };
       return persistAndReturn(loaded);
     }
@@ -689,6 +700,17 @@ export class RoomsService {
       throw new ForbiddenError(
         `Synchronized playback is restricted for provider ${current.mediaRef.provider} (AD-004b)`,
       );
+    }
+
+    // Ignore redundant PLAY/PAUSE toggles that do not override position, preventing feedback pulses
+    if (
+      (command.action === 'PLAY' && current.status === 'PLAYING' && command.positionMs === undefined) ||
+      (command.action === 'PAUSE' && current.status === 'PAUSED' && command.positionMs === undefined)
+    ) {
+      if (command.commandId) {
+        await this.ephemeralStore.set(`room:cmd:${roomId}:${command.commandId}`, JSON.stringify(current), 15);
+      }
+      return current;
     }
 
     const currentExpected = this.computeExpectedPositionMs(current);
@@ -705,6 +727,7 @@ export class RoomsService {
 
     const nextState: AuthoritativePlaybackState = {
       ...current,
+      playbackSessionId: current.playbackSessionId || crypto.randomUUID(),
       sequenceId: current.sequenceId + 1,
       serverTimestampMs: now,
       scheduledAtServerMs: targetStatus === 'PLAYING' ? now + clampedLeadMs : now,
@@ -712,6 +735,7 @@ export class RoomsService {
       status: targetStatus,
       lastAction: command.action,
       lastCommandId: command.commandId ?? null,
+      lastUpdatedBy: actorId,
     };
 
     return persistAndReturn(nextState);

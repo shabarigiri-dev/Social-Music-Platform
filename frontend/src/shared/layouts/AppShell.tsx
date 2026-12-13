@@ -163,6 +163,7 @@ export function AppShell({ sessionValidating = false }: { sessionValidating?: bo
                 <img
                   src={resolveBackendAssetUrl(user.avatarUrl) ?? ''}
                   alt={user.displayName}
+                  decoding="async"
                   className="h-9 w-9 shrink-0 rounded-full object-cover ring-2 ring-[rgba(139,92,246,0.35)]"
                 />
               ) : (

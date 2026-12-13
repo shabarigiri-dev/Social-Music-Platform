@@ -263,26 +263,39 @@ describe('Real-Time Socket.IO Room Sync & Chat Security', () => {
     const scheduledPlayPromise = new Promise<{
       status: string;
       sequenceId: number;
+      playbackSessionId?: string;
       scheduledAtServerMs?: number;
       serverTimestampMs: number;
     }>((resolve) => {
       guestSocket!.once('sync:state', resolve);
     });
-    const scheduledAck = await new Promise<{ ok: boolean; data?: { scheduledAtServerMs?: number; serverTimestampMs: number } }>(
+    const scheduledAck = await new Promise<{
+      ok: boolean;
+      data?: { sequenceId: number; playbackSessionId?: string; scheduledAtServerMs?: number; serverTimestampMs: number };
+    }>(
       (resolve) => {
         hostSocket!.emit('sync:command', { roomId, action: 'PLAY', leadMs: 180, commandId: 'sched-play-1' }, resolve);
       },
     );
     expect(scheduledAck.ok).toBe(true);
     expect((scheduledAck.data?.scheduledAtServerMs ?? 0) >= scheduledAck.data!.serverTimestampMs).toBe(true);
+    expect(typeof scheduledAck.data?.playbackSessionId).toBe('string');
     const guestSched = await scheduledPlayPromise;
     expect(guestSched.status).toBe('PLAYING');
+    const sessionBeforeNext = scheduledAck.data!.playbackSessionId;
 
-    // Queue another item and verify NEXT transitions cleanly across both sockets
+    // Redundant PLAY without positionMs when already PLAYING does not bump sequenceId or rebroadcast
+    const redundantPlayAck = await new Promise<{ ok: boolean; data?: { sequenceId: number } }>((resolve) => {
+      hostSocket!.emit('sync:command', { roomId, action: 'PLAY', commandId: 'redundant-play-1' }, resolve);
+    });
+    expect(redundantPlayAck.ok).toBe(true);
+    expect(redundantPlayAck.data?.sequenceId).toBe(scheduledAck.data!.sequenceId);
+
+    // Queue another item and verify NEXT transitions cleanly across both sockets with a fresh playbackSessionId
     await new Promise<{ ok: boolean }>((resolve) => {
       hostSocket!.emit('queue:add', { roomId, mediaRefId: seededTrackId }, resolve);
     });
-    const nextStatePromise = new Promise<{ epoch: number; mediaRef?: { id: string } }>((resolve) => {
+    const nextStatePromise = new Promise<{ epoch: number; playbackSessionId?: string; mediaRef?: { id: string } }>((resolve) => {
       guestSocket!.once('sync:state', resolve);
     });
     const nextAck = await new Promise<{ ok: boolean }>((resolve) => {
@@ -291,6 +304,7 @@ describe('Real-Time Socket.IO Room Sync & Chat Security', () => {
     expect(nextAck.ok).toBe(true);
     const nextState = await nextStatePromise;
     expect(nextState.mediaRef?.id).toBe(seededTrackId);
+    expect(nextState.playbackSessionId).not.toBe(sessionBeforeNext);
 
     // Reconnection recovery pulls latest authoritative snapshot without duplicating join chat messages
     guestSocket!.disconnect();
